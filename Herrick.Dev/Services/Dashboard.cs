@@ -1,0 +1,369 @@
+using Herrick.Dev.Data;
+using Herrick.Dev.Providers;
+
+namespace Herrick.Dev.Services;
+
+/// <summary>One source of one account, with its latest sync. The snapshot is null until its first attempt.</summary>
+public sealed record Feed(Connection Connection, Provider Provider, Source Source, Snapshot Snapshot)
+{
+    /// <summary>It has never synced, so there's nothing to show, not even zero.</summary>
+    public bool IsUnknown => Snapshot?.SucceededAt is null;
+
+    public bool HasProblem => Snapshot is { Problem: not Problem.None };
+
+    /// <summary>The latest attempt failed, so what's shown is from an earlier one.</summary>
+    public bool IsStale => HasProblem && !IsUnknown;
+}
+
+/// <summary>Something on the dashboard, with where it came from.</summary>
+public sealed record Row<T>(T Item, Feed Feed);
+
+/// <summary>Something to act on: what's wrong, what that means, and the one thing to do next.</summary>
+/// <param name="Url">Where to do it, or null when the details have to say.</param>
+public sealed record Alert(bool IsCritical, string Title, string Detail, string Action, string Url)
+{
+    /// <summary>The sources to sync again, when trying again is the thing to do.</summary>
+    public Func<Connection, Source, bool> Retry { get; init; }
+}
+
+/// <param name="Amounts">Null when this month's charges aren't known, and empty when there are none yet.</param>
+/// <param name="Missing">What the figure leaves out, or null when it's complete.</param>
+public sealed record SpendingLine(string Name, List<Money> Amounts, string Missing);
+
+public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow);
+
+/// <param name="Kind">What it is, such as "Domain".</param>
+/// <param name="Impact">What it means when the day comes.</param>
+/// <param name="Notice">How many days ahead it needs attention, or null when it never does.</param>
+/// <param name="Cost">What it costs, where the user said so.</param>
+/// <param name="Action">What's at the address, to put on a button.</param>
+public sealed record RenewalLine(string Name, string Kind, string Impact, DateOnly Date, int? Notice, Money Cost, string Action, string Url);
+
+/// <summary>What the pages show, worked out from what's saved. Nothing here contacts a provider.</summary>
+public sealed class Dashboard
+{
+    const int Month = 30;
+    const int Week = 7;
+
+    readonly Clock clock;
+    readonly List<Provider> providers;
+    readonly List<Feed> feeds;
+
+    /// <param name="known">Every connection with its snapshots, disconnected ones included.</param>
+    /// <param name="costs">This month's.</param>
+    /// <param name="balances">This month's, and for each connection the last one before.</param>
+    /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
+    public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
+        List<ManualEntry> entries, List<Alert> alerts, Clock clock)
+    {
+        this.clock = clock;
+        this.providers = [.. providers];
+        Entries = entries;
+        Connections = known.FindAll(connection => connection.DisconnectedAt is null);
+        Disconnected = known.FindAll(connection => connection.DisconnectedAt is not null);
+        feeds = [.. Connections.SelectMany(FeedsOf)];
+        Apps = Rows(data => data.Apps);
+        Sites = Rows(data => data.Sites);
+        Repos = Rows(data => data.Repos);
+        Renewals = FindRenewals();
+        Balances = FindBalances();
+        Spending = FindSpending(costs, balances);
+        Alerts = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical)];
+    }
+
+    public List<Connection> Connections { get; }
+
+    public List<Connection> Disconnected { get; }
+
+    /// <summary>What there still is to connect. Each provider has one account.</summary>
+    public List<Provider> Unconnected => providers.FindAll(provider => !Connections.Exists(connection => connection.Provider == provider.Id));
+
+    public List<ManualEntry> Entries { get; }
+
+    /// <summary>There's nothing to show.</summary>
+    public bool IsEmpty => Connections.Count == 0 && Entries.Count == 0 && Alerts.Count == 0;
+
+    /// <summary>Nothing was ever connected either.</summary>
+    public bool IsNew => IsEmpty && Disconnected.Count == 0;
+
+    public List<Alert> Alerts { get; }
+
+    public List<Row<AppRelease>> Apps { get; }
+
+    public List<Row<SiteCheck>> Sites { get; }
+
+    public List<Row<Repo>> Repos { get; }
+
+    /// <summary>What expires or is due, soonest first.</summary>
+    public List<RenewalLine> Renewals { get; }
+
+    public List<BalanceLine> Balances { get; }
+
+    /// <summary>Month-to-date charges. Prepaid credit counts as it's used, never when it's bought.</summary>
+    public List<SpendingLine> Spending { get; }
+
+    /// <summary>Null when none of this month's charges are known.</summary>
+    public List<Money> Total => Spending.TrueForAll(line => line.Amounts is null)
+        ? null
+        : Money.Total(Spending.SelectMany(line => line.Amounts ?? []));
+
+    /// <summary>What the total leaves out. It's only complete when this is empty.</summary>
+    public List<string> Missing => [.. Spending.Where(line => line.Missing is not null).Select(line => $"{line.Name} ({line.Missing})")];
+
+    /// <summary>What's due over the next month, for the renewals the user gave a price.</summary>
+    public List<Money> DueSoon => Money.Total(Renewals
+        .Where(line => line.Cost is not null && line.Date <= clock.Today.AddDays(Month)).Select(line => line.Cost));
+
+    public Connection Find(int id) => Connections.Concat(Disconnected).FirstOrDefault(connection => connection.Id == id);
+
+    public Provider ProviderOf(Connection connection) => providers.Find(provider => provider.Id == connection.Provider);
+
+    public List<Feed> FeedsFor(Section section) => feeds.FindAll(feed => feed.Source.Section == section);
+
+    public IEnumerable<Feed> FeedsOf(Connection connection)
+    {
+        var provider = ProviderOf(connection);
+        return provider.SourcesFor(connection.Settings).Select(source =>
+            new Feed(connection, provider, source, connection.Snapshots.Find(snapshot => snapshot.Source == source.Id)));
+    }
+
+    List<Row<T>> Rows<T>(Func<SourceData, List<T>> list) => [.. feeds.Where(feed => !feed.IsUnknown)
+        .SelectMany(feed => list(feed.Snapshot.Data).Select(item => new Row<T>(item, feed)))];
+
+    List<RenewalLine> FindRenewals() =>
+    [
+        .. Rows(data => data.Renewals).Select(row => Reported(row.Item))
+            // A payment that was made once is an expense from then on, not a renewal.
+            .Concat(Entries.Where(entry => entry.Repeats != Repeats.Never || entry.Amount is null || entry.Date >= clock.Today).Select(Added))
+            // What lapsed long ago has been replaced, or isn't missed.
+            .Where(line => line.Date >= clock.Today.AddDays(-Month))
+            .OrderBy(line => line.Date)
+    ];
+
+    RenewalLine Reported(Renewal renewal)
+    {
+        var (kind, impact, action) = renewal.Kind switch
+        {
+            RenewalKind.Certificate => ("Signing certificate", "New builds can't be signed with it after that.", "Open certificates"),
+            RenewalKind.Profile => ("Provisioning profile", "Builds that use it can't be installed or submitted after that.", "Open profiles"),
+            RenewalKind.Domain => ("Domain", $"Renew it with {renewal.Registrar ?? "your registrar"}, or its sites and email stop.", "Open registrar"),
+            _ => ("Access token", "GitHub stops updating here once it does.", "Open tokens")
+        };
+        return new(renewal.Name, kind, impact, clock.DayOf(renewal.Expires), Month, null, action, renewal.Url);
+    }
+
+    RenewalLine Added(ManualEntry entry)
+    {
+        var cost = entry.Amount is { } amount ? new Money(amount, entry.Currency) : null;
+        // What lapses for good gets a month's notice, like everything a provider reports. A yearly payment gets a week to
+        // cancel it, and a monthly one is no news.
+        int? notice = entry.Repeats switch
+        {
+            Repeats.Never => Month,
+            Repeats.Yearly => Week,
+            _ => null
+        };
+        return new(entry.Name, "Added by hand", cost is null ? "You added this one by hand." : $"It costs {cost}.",
+            entry.Next(clock.Today), notice, cost, entry.Url is null ? "See expenses" : "Open page", entry.Url ?? "/expenses");
+    }
+
+    List<BalanceLine> FindBalances() => [.. feeds.Where(feed => feed.Source.Id == Source.Balance).Select(feed =>
+    {
+        var amount = feed.Snapshot?.Data?.Balance;
+        return new BalanceLine(feed.Provider.Name, amount, feed, amount?.Amount < feed.Connection.LowBalance);
+    })];
+
+    List<SpendingLine> FindSpending(List<DailyCost> costs, List<BalanceReading> balances)
+    {
+        var lines = new List<SpendingLine>();
+        foreach (var connection in Connections)
+        {
+            var sources = ProviderOf(connection).Sources;
+            if (Array.Find(sources, source => source.Id == Source.Spending) is { } spending)
+            {
+                lines.Add(Charged(connection, spending, costs));
+            }
+            else if (Array.Exists(sources, source => source.Id == Source.Balance))
+            {
+                lines.Add(Used(connection, balances));
+            }
+        }
+
+        var added = Money.Total(Entries.Where(entry => entry.Amount is not null)
+            .Select(entry => new Money(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency))
+            .Where(money => money.Amount != 0));
+        if (added.Count > 0)
+        {
+            lines.Add(new("Added by hand", added, null));
+        }
+        return lines;
+    }
+
+    // What the provider says it charged.
+    SpendingLine Charged(Connection connection, Source source, List<DailyCost> costs)
+    {
+        var name = ProviderOf(connection).Name;
+        var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == source.Id);
+        if (feed is null)
+        {
+            var setting = Array.Find(ProviderOf(connection).Fields, field => field.Key == source.Setting);
+            return new(name, null, $"needs a {setting.Label.ToLowerInvariant()}");
+        }
+        return MissingFrom(feed) is { } reason
+            ? new(name, null, reason)
+            : new(name, Money.Total(costs.Where(cost => cost.ConnectionId == connection.Id).Select(cost => new Money(cost.Amount, cost.Currency))),
+                Since(feed));
+    }
+
+    // What went out of a prepaid balance. When it rises, credit was bought, and that isn't spending yet.
+    SpendingLine Used(Connection connection, List<BalanceReading> balances)
+    {
+        var name = ProviderOf(connection).Name;
+        var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == Source.Balance);
+        if (MissingFrom(feed) is { } reason)
+        {
+            return new(name, null, reason);
+        }
+        var readings = balances.Where(reading => reading.ConnectionId == connection.Id).OrderBy(reading => reading.At).ToList();
+        var used = readings.Zip(readings.Skip(1), (before, after) => Math.Max(0, before.Amount - after.Amount)).Sum();
+        var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
+        return new(name, [new(used, readings[0].Currency)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"));
+    }
+
+    // Why nothing is known about this month, or null when something is.
+    string MissingFrom(Feed feed) => feed.IsUnknown ? "never synced"
+        : clock.DayOf(feed.Snapshot.SucceededAt.Value) < clock.MonthStart ? $"last updated {clock.When(feed.Snapshot.SucceededAt.Value)}"
+        : null;
+
+    string Since(Feed feed) => feed.IsStale ? $"since {clock.When(feed.Snapshot.SucceededAt.Value)}" : null;
+
+    List<Alert> FindAlerts()
+    {
+        var alerts = new List<Alert>();
+        if (feeds.Exists(feed => feed.Snapshot?.Problem == Problem.Offline))
+        {
+            alerts.Add(new(false, "This PC is offline.", "Showing what was last saved. Checks carry on once it's back.", "Retry now", null)
+            {
+                Retry = IsFailing
+            });
+        }
+        alerts.AddRange(Connections.SelectMany(ConnectionAlerts));
+        alerts.AddRange(Sites.SelectMany(SiteAlerts));
+        alerts.AddRange(Apps.SelectMany(AppAlerts));
+        alerts.AddRange(Repos.SelectMany(BuildAlerts));
+        alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
+            $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
+            "Add funds", line.Feed.Provider.ManageUrl)));
+        alerts.AddRange(Renewals.SelectMany(RenewalAlerts));
+        return alerts;
+    }
+
+    // One alert for each cause, however many sources it stops.
+    IEnumerable<Alert> ConnectionAlerts(Connection connection)
+    {
+        var provider = ProviderOf(connection);
+        var page = $"/connections/{connection.Id}";
+        var all = feeds.FindAll(feed => feed.Connection == connection);
+        var failing = all.FindAll(feed => feed.HasProblem);
+        if (failing.Exists(feed => feed.Snapshot.Problem == Problem.SignIn))
+        {
+            var detail = all.Max(feed => feed.Snapshot?.SucceededAt) is { } last
+                ? $"{Names(all)} stopped updating after {clock.When(last)}."
+                : $"{Names(all)} {Have(all)} never synced.";
+            yield return new(true, provider.Rejected, $"{provider.Name}: {detail}", provider.Replace, $"{page}/reconnect");
+            yield break;
+        }
+
+        var working = all.FindAll(feed => !feed.HasProblem && !feed.IsUnknown);
+        var rest = working.Count == 0 ? "" : $"{Names(working)} {(working.Count > 1 ? "are" : working[0].Source.Are)} current. ";
+        // One that never synced has nothing to show in the meantime, so it's worth a look whatever the reason.
+        foreach (var feed in failing.Where(feed => feed.Snapshot.Problem is Problem.Permission or Problem.Setup
+            || (feed.IsUnknown && feed.Snapshot.Problem == Problem.Temporary)))
+        {
+            var title = feed.IsUnknown
+                ? $"{provider.Name} {feed.Source.Name} {Have([feed])} never synced."
+                : $"{provider.Name} {feed.Source.Name} last updated {clock.When(feed.Snapshot.SucceededAt.Value)}.";
+            yield return feed.Snapshot.Problem == Problem.Permission
+                ? new(false, title, $"{rest}Your account needs {feed.Source.Needs}.", "Check permissions", page)
+                : new(false, title, rest + feed.Snapshot.Error, "Check connection", page);
+        }
+
+        // A first failure is retried within a minute, so only one that lasts is worth mentioning.
+        var unavailable = failing.FindAll(feed => feed.IsStale && feed.Snapshot is { Problem: Problem.Temporary, Failures: > 1 });
+        if (unavailable.Count > 0)
+        {
+            yield return new(false, $"{provider.Name} is temporarily unavailable.",
+                $"{rest}Showing the last known {Join(unavailable)} from {clock.When(unavailable.Min(feed => feed.Snapshot.SucceededAt.Value))}.",
+                "Retry now", null)
+            {
+                Retry = (candidate, source) => candidate.Id == connection.Id && IsFailing(candidate, source)
+            };
+        }
+    }
+
+    static bool IsFailing(Connection connection, Source source) =>
+        connection.Snapshots.Exists(snapshot => snapshot.Source == source.Id && snapshot.Problem is not (Problem.None or Problem.SignIn));
+
+    static string Join(List<Feed> list) => list.Count == 1
+        ? list[0].Source.Name
+        : $"{string.Join(", ", list.SkipLast(1).Select(feed => feed.Source.Name))} and {list[^1].Source.Name}";
+
+    static string Names(List<Feed> list) => char.ToUpperInvariant(Join(list)[0]) + Join(list)[1..];
+
+    static string Have(List<Feed> list) => list.Count > 1 || list[0].Source.Are == "are" ? "have" : "has";
+
+    IEnumerable<Alert> SiteAlerts(Row<SiteCheck> row)
+    {
+        var (site, host) = (row.Item, new Uri(row.Item.Url).Host);
+        if (site.CertificateExpires is { } expires && clock.DayOf(expires) <= clock.Today.AddDays(Week))
+        {
+            var isOver = clock.DayOf(expires) < clock.Today;
+            yield return new(true, $"The certificate for {host} {(isOver ? "expired" : "expires")} {clock.Until(clock.DayOf(expires))}.",
+                $"Browsers {(isOver ? "" : "will ")}warn visitors away until it's renewed.", "Open site", site.Url);
+            if (isOver)
+            {
+                // That's also why it's down.
+                yield break;
+            }
+        }
+        if (!site.IsUp)
+        {
+            yield return new(true, $"{host} is down.", $"Visitors get {site.Problem}.", "Open site", site.Url);
+        }
+    }
+
+    static IEnumerable<Alert> AppAlerts(Row<AppRelease> row)
+    {
+        var app = row.Item;
+        var detail = $"{app.Store}. {(app.Live is null ? "Nothing is live yet." : $"Version {app.Live} is still live.")}";
+        var action = $"Open {(row.Feed.Provider is Apple ? "App Store Connect" : "Play Console")}";
+        if (app.State == ReleaseState.Rejected)
+        {
+            yield return new(true, $"{app.Name} {app.Next} was rejected.", detail, action, app.Url);
+        }
+        if (app.State == ReleaseState.Approved)
+        {
+            yield return new(false, $"{app.Name} {app.Next} is approved and waiting for you to release it.", detail, action, app.Url);
+        }
+    }
+
+    // An older failure has been seen, or is in a repository nobody builds anymore.
+    IEnumerable<Alert> BuildAlerts(Row<Repo> row)
+    {
+        if (row.Item.Build is { Result: BuildResult.Failed, At: { } at } build && clock.DayOf(at) >= clock.Today.AddDays(-Week))
+        {
+            yield return new(false, $"The latest build of {row.Item.Name} failed.", $"{build.Workflow} on {build.Branch}, {clock.When(at)}.",
+                "Open build", build.Url);
+        }
+    }
+
+    IEnumerable<Alert> RenewalAlerts(RenewalLine line)
+    {
+        if (line.Notice is { } days && line.Date >= clock.Today.AddDays(-Week) && line.Date <= clock.Today.AddDays(days))
+        {
+            var isOver = line.Date < clock.Today;
+            var verb = line.Cost is not null ? "is due" : isOver ? "expired" : "expires";
+            yield return new(isOver, $"{line.Name} {verb} {clock.Until(line.Date)}.", line.Impact, line.Action, line.Url);
+        }
+    }
+}

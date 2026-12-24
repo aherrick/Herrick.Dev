@@ -1,0 +1,66 @@
+@page "/connections"
+@inject Clock Clock
+@inject SettingsFile Settings
+
+<PageTitle>Connections · Herrick.Dev</PageTitle>
+
+<div class="head">
+    <h1>Connections</h1>
+    <a class="button primary" href="/connections/add">Add connection</a>
+</div>
+
+@if (Dashboard.Connections.Count > 0)
+{
+    <section class="card">
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Provider</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+                <tbody>
+                    @foreach (var connection in Dashboard.Connections)
+                    {
+                        var feeds = Dashboard.FeedsOf(connection).ToList();
+                        <tr>
+                            <th scope="row"><a href="/connections/@connection.Id">@Dashboard.ProviderOf(connection).Name</a></th>
+                            <td>@connection.AccountName</td>
+                            <td>
+                                @if (feeds.Exists(feed => feed.HasProblem))
+                                {
+                                    <Badge Kind="warning">Needs attention</Badge>
+                                }
+                                else if (feeds.Exists(feed => feed.IsUnknown))
+                                {
+                                    <Badge Kind="busy">First sync</Badge>
+                                }
+                                else
+                                {
+                                    <Badge Kind="good">Up to date</Badge>
+                                }
+                            </td>
+                            <td class="cap">@(feeds.Max(feed => feed.Snapshot?.SucceededAt) is { } at ? Clock.When(at) : "Unknown")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@if (Dashboard.Disconnected.Count > 0)
+{
+    <section class="card">
+        <h2>Disconnected</h2>
+        <p class="muted">Their history is still on this PC.</p>
+        <ul>
+            @foreach (var connection in Dashboard.Disconnected)
+            {
+                <li><a href="/connections/@connection.Id">@Dashboard.ProviderOf(connection).Name</a> <span class="muted">@connection.AccountName</span></li>
+            }
+        </ul>
+    </section>
+}
+
+<p class="muted small">Your keys are in <code>@Settings.Path</code>. What you change there shows up here within seconds.</p>
+
+@code {
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+}

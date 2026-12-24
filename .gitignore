@@ -1,0 +1,34 @@
+# Build output
+**/bin/
+**/obj/
+artifacts/
+publish/
+releases/
+
+# Local IDE settings
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Settings, keys and history. The app keeps them outside the checkout; these rules are for a copy that strays in.
+appsettings*.json
+*.local.json
+.env
+.env.*
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*service-account*.json
+*.db
+*.db-shm
+*.db-wal
+
+# Logs and test output
+logs/
+*.log
+TestResults/
+coverage/

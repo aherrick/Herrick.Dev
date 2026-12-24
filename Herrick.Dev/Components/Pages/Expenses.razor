@@ -1,0 +1,115 @@
+@page "/expenses"
+@inject IDbContextFactory<AppDb> Databases
+@inject SyncService Sync
+@inject Clock Clock
+
+<PageTitle>Expenses · Herrick.Dev</PageTitle>
+
+<h1>Expenses and renewals</h1>
+<p class="muted">Add what no provider reports, such as a membership or a domain.</p>
+
+<section class="card">
+    <h2>@(draft.Id == 0 ? "Add one" : "Edit")</h2>
+    <form class="fields" @onsubmit="Save">
+        <fieldset disabled="@(!RendererInfo.IsInteractive)">
+            <div>
+                <label for="name">Name</label>
+                <input id="name" autocomplete="off" required @bind="draft.Name" />
+            </div>
+            <div>
+                <label for="amount">Amount (optional)</label>
+                <input id="amount" type="number" min="0" step="0.01" @bind="draft.Amount" />
+            </div>
+            <div>
+                <label for="currency">Currency</label>
+                <input id="currency" required pattern="[A-Za-z]{3}" title="Three letters, such as USD" maxlength="3" @bind="draft.Currency" />
+            </div>
+            <div>
+                <label for="date">Charged or expires on</label>
+                <input id="date" type="date" required @bind="draft.Date" />
+            </div>
+            <div>
+                <label for="repeats">Repeats</label>
+                <select id="repeats" @bind="draft.Repeats">
+                    @foreach (var repeats in Enum.GetValues<Repeats>())
+                    {
+                        <option value="@repeats">@repeats</option>
+                    }
+                </select>
+            </div>
+            <div>
+                <label for="url">Link (optional)</label>
+                <input id="url" type="url" pattern="https?://.+" title="An address that starts with https://" @bind="draft.Url" />
+            </div>
+            <div class="buttons">
+                <button class="primary">@(draft.Id == 0 ? "Add" : "Save")</button>
+                @if (draft.Id != 0)
+                {
+                    <button type="button" @onclick="Reset">Cancel</button>
+                }
+            </div>
+        </fieldset>
+    </form>
+</section>
+
+@if (Dashboard.Entries.Count > 0)
+{
+    <section class="card">
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Name</th><th scope="col">Amount</th><th scope="col">Repeats</th><th scope="col">Date</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                    @foreach (var entry in Dashboard.Entries)
+                    {
+                        <tr @key="entry.Id">
+                            <th scope="row"><Anchor Href="@entry.Url">@entry.Name</Anchor></th>
+                            <td>@(entry.Amount is { } amount ? new Money(amount, entry.Currency) : "–")</td>
+                            <td>@entry.Repeats</td>
+                            <td>@Clock.Date(entry.Next(Clock.Today))</td>
+                            <td class="buttons">
+                                <button type="button" @onclick="() => Edit(entry.Id)">Edit</button>
+                                <ConfirmButton Label="Delete" Question="Delete it?" OnConfirm="() => Delete(entry)" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+
+    ManualEntry draft;
+
+    protected override void OnInitialized() => Reset();
+
+    void Reset() => draft = new() { Date = Clock.Today };
+
+    // A copy of its own, so that canceling leaves the list as it was.
+    async Task Edit(int id)
+    {
+        await using var db = await Databases.CreateDbContextAsync();
+        draft = await db.ManualEntries.FindAsync(id);
+    }
+
+    async Task Save()
+    {
+        draft.Currency = draft.Currency.ToUpperInvariant();
+        draft.Url = string.IsNullOrWhiteSpace(draft.Url) ? null : draft.Url;
+        await using var db = await Databases.CreateDbContextAsync();
+        // Adds it when it has no ID yet.
+        db.ManualEntries.Update(draft);
+        await db.SaveChangesAsync();
+        Reset();
+        Sync.NotifyChanged();
+    }
+
+    async Task Delete(ManualEntry entry)
+    {
+        await using var db = await Databases.CreateDbContextAsync();
+        await db.ManualEntries.Where(e => e.Id == entry.Id).ExecuteDeleteAsync();
+        Sync.NotifyChanged();
+    }
+}

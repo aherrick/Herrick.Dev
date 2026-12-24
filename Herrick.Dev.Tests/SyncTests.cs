@@ -1,0 +1,162 @@
+using System.Net;
+using Herrick.Dev.Data;
+using Herrick.Dev.Providers;
+using Herrick.Dev.Services;
+
+namespace Herrick.Dev.Tests;
+
+/// <summary>When sources are asked, and what happens when that fails.</summary>
+public sealed class SyncTests : IAsyncDisposable
+{
+    readonly TestApp app = new();
+
+    public SyncTests()
+    {
+        app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
+        app.Providers.Answer("/user/repos", """
+            [{"id":1,"full_name":"ada/site","html_url":"https://github.com/ada/site","archived":false,"pushed_at":"2026-12-14T20:00:00Z"}]
+            """);
+        app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
+        app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
+        app.Providers.Answer("/customer/balance", """{"balance":50}""");
+        app.Providers.Answer("/costs/export/json", "{}");
+    }
+
+    public ValueTask DisposeAsync() => app.DisposeAsync();
+
+    Task<int> ConnectGitHub() => app.Connect("github", new() { Secrets = new() { ["Token"] = "github_pat_example" } });
+
+    [Fact]
+    public async Task ANewInstallationAsksNobodyAnything()
+    {
+        await app.Start();
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        Assert.Empty(app.Providers.Requests);
+    }
+
+    [Fact]
+    public async Task WhatCameDueWhileTheAppWasClosedSyncsWhenItOpens()
+    {
+        await ConnectGitHub();
+        await app.Restart();
+        app.Time.Now += TimeSpan.FromDays(1);
+        app.Providers.Requests.Clear();
+        var synced = new TaskCompletionSource();
+        app.Get<SyncService>().Changed += synced.SetResult;
+        await app.Start();
+        await synced.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.NotEmpty(app.Providers.Requests);
+    }
+
+    [Fact]
+    public async Task EachSourceKeepsItsOwnSchedule()
+    {
+        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        app.Providers.Requests.Clear();
+        await app.SyncAfter(TimeSpan.FromMinutes(59));
+        Assert.Empty(app.Providers.Requests);
+        await app.SyncAfter(TimeSpan.FromMinutes(1));
+        Assert.Equal(["https://api.brightdata.com/customer/balance"], app.Providers.Requests);
+        await app.SyncAfter(TimeSpan.FromHours(23));
+        Assert.Contains("https://api.brightdata.com/costs/export/json", app.Providers.Requests);
+    }
+
+    [Fact]
+    public async Task RetriesWaitLongerEachTimeUntilOneWorks()
+    {
+        await ConnectGitHub();
+        app.Providers.Answer("/user/repos", "", HttpStatusCode.BadGateway);
+        var waits = new List<double>();
+        var wait = TimeSpan.FromMinutes(5);
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            wait = (await app.SyncAfter(wait)).Connections[0].Snapshots[0].NextAttemptAt - app.Time.Now;
+            waits.Add(wait.TotalMinutes);
+        }
+        // Never longer than the usual five minutes.
+        Assert.Equal([1, 2, 4, 5, 5], waits);
+
+        app.Providers.Answer("/user/repos", "[]");
+        var snapshot = (await app.SyncAfter(wait)).Connections[0].Snapshots[0];
+        Assert.Equal((Problem.None, null, 0), (snapshot.Problem, snapshot.Error, snapshot.Failures));
+    }
+
+    [Fact]
+    public async Task AProviderThatAsksForMoreTimeGetsIt()
+    {
+        await ConnectGitHub();
+        app.Providers.Answer("/user/repos", (_, _) =>
+        {
+            var response = FakeProviders.Json("", HttpStatusCode.TooManyRequests);
+            response.Headers.Add("Retry-After", "900");
+            return response;
+        });
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
+        Assert.Equal(app.Time.Now.AddMinutes(15), dashboard.Connections[0].Snapshots[0].NextAttemptAt);
+    }
+
+    [Theory]
+    [InlineData("<html>Welcome to the hotel's Wi-Fi</html>")]
+    [InlineData("{}")]
+    public async Task AnAnswerThatMakesNoSenseIsAFailureAndNotAnEmptyList(string answer)
+    {
+        await ConnectGitHub();
+        app.Providers.Answer("/user/repos", answer);
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
+        Assert.Single(dashboard.Repos);
+        Assert.Equal("GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
+    }
+
+    [Fact]
+    public async Task ACredentialAProviderRepeatsIsNeverSavedOrLogged()
+    {
+        await ConnectGitHub();
+        app.Providers.Answer("/user/repos", """{"message":"The token github_pat_example may not do this"}""", HttpStatusCode.Forbidden);
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
+        Assert.Equal("The token [redacted] may not do this", dashboard.Connections[0].Snapshots[0].Error);
+        app.Providers.Answer("/user/repos", (_, _) => throw new InvalidOperationException("Failed with github_pat_example"));
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        var files = app.EverythingElseOnDisk();
+        Assert.Contains("Failed with [redacted]", files);
+        Assert.DoesNotContain("github_pat_example", files);
+    }
+
+    [Fact]
+    public async Task OneSourceOfManyFailingLeavesTheOthersAlone()
+    {
+        await ConnectGitHub();
+        app.Providers.Answer("/costs/export/json", """{"message":"This key can't read billing"}""", HttpStatusCode.Forbidden);
+        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        var dashboard = await app.Dashboard();
+        Assert.Equal("Bright Data spending has never synced.", Assert.Single(dashboard.Alerts).Title);
+        Assert.Equal(50, Assert.Single(dashboard.Balances).Amount.Amount);
+        Assert.Single(dashboard.Repos);
+    }
+
+    [Fact]
+    public async Task ReleaseChangesAreRemembered()
+    {
+        app.Providers.Answer("/v1/apps?", """{"data":[{"id":"1","attributes":{"name":"Tides"}}]}""");
+        app.Providers.Answer("/v1/certificates", """{"data":[]}""");
+        app.Providers.Answer("/v1/profiles", """{"data":[]}""");
+        void Version(string state) => app.Providers.Answer("/appStoreVersions", $$$"""
+            {"data":[{"id":"v","attributes":{"platform":"IOS","versionString":"1.0","appVersionState":"{{{state}}}","createdDate":"2026-12-01T00:00:00Z"}}]}
+            """);
+        Version("WAITING_FOR_REVIEW");
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var id = await app.Connect("apple", new()
+        {
+            Settings = new() { ["IssuerId"] = "11111111-2222-3333-4444-555555555555", ["KeyId"] = "TESTKEY123" },
+            Secrets = new() { ["PrivateKey"] = key.ExportPkcs8PrivateKeyPem() }
+        });
+        // While it's in review, it's checked every ten minutes instead of every hour.
+        await app.SyncAfter(TimeSpan.FromMinutes(10));
+        Version("IN_REVIEW");
+        await app.SyncAfter(TimeSpan.FromMinutes(10));
+        Version("READY_FOR_DISTRIBUTION");
+        await app.SyncAfter(TimeSpan.FromMinutes(10));
+        var changes = (await app.Get<DashboardService>().LoadHistory(id)).Releases;
+        Assert.Equal([(ReleaseState.Live, "1.0", null), (ReleaseState.InReview, null, "1.0")],
+            changes.Select(change => (change.State, change.Live, change.Next)));
+    }
+}

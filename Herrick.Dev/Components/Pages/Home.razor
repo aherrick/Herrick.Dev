@@ -1,0 +1,301 @@
+@page "/"
+@inject Clock Clock
+@inject SettingsFile Settings
+
+<PageTitle>Herrick.Dev</PageTitle>
+
+@if (Dashboard.IsEmpty)
+{
+    <div class="welcome">
+        <h1>See what's live, what it costs and what needs you</h1>
+        <p class="muted">Connect the accounts you use. Everything you add stays on this PC.</p>
+        <a class="button primary" href="/connections/add">Add connection</a>
+        <p class="muted small">Or put your keys in <code>@Settings.Path</code>. They're picked up within seconds.</p>
+    </div>
+}
+else
+{
+    <h1 class="sr-only">Home</h1>
+    @if (Dashboard.Alerts.Count > 0)
+    {
+        <section class="card">
+            <div class="head"><h2>Needs attention</h2></div>
+            <ul class="alerts">
+                @foreach (var alert in Dashboard.Alerts)
+                {
+                    <li>
+                        <Badge Kind="@(alert.IsCritical ? "critical" : "warning")">
+                            <strong>@alert.Title</strong><br />
+                            <span class="muted">@alert.Detail</span>
+                        </Badge>
+                        @if (alert.Retry is not null)
+                        {
+                            <SyncButton Label="@alert.Action" Wanted="alert.Retry" />
+                        }
+                        else if (alert.Url is not null)
+                        {
+                            <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    @if (Has(Section.Apps))
+    {
+        <Panel Title="Apps" Section="Section.Apps">
+            @if (Dashboard.Apps.Count > 0)
+            {
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Live</th><th scope="col">Next</th><th scope="col">Status</th></tr></thead>
+                        <tbody>
+                            @foreach (var app in Dashboard.Apps.Select(row => row.Item))
+                            {
+                                <tr>
+                                    <th scope="row"><Anchor Href="@app.Url">@app.Name</Anchor></th>
+                                    <td>@app.Store</td>
+                                    <td>@(app.Live ?? "–")</td>
+                                    <td>@(app.Next ?? "–")</td>
+                                    <td><ReleaseBadge State="app.State" Detail="@app.Detail" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </Panel>
+    }
+
+    @if (Has(Section.Websites))
+    {
+        <Panel Title="Websites" Section="Section.Websites">
+            @if (Dashboard.Sites.Count > 0)
+            {
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th scope="col">Site</th><th scope="col">Status</th><th scope="col">Last check</th><th scope="col">Certificate expires</th></tr></thead>
+                        <tbody>
+                            @foreach (var row in Dashboard.Sites)
+                            {
+                                <tr>
+                                    <th scope="row"><Anchor Href="@row.Item.Url">@row.Item.Url.Split("://")[1].TrimEnd('/')</Anchor></th>
+                                    <td>
+                                        @if (row.Item.IsUp)
+                                        {
+                                            <Badge Kind="good">Up</Badge>
+                                        }
+                                        else
+                                        {
+                                            <Badge Kind="critical">Down: @row.Item.Problem</Badge>
+                                        }
+                                    </td>
+                                    <td class="cap">@Clock.When(row.Feed.Snapshot.SucceededAt.Value)</td>
+                                    <td>@(row.Item.CertificateExpires is { } expires ? Day(Clock.DayOf(expires)) : "–")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </Panel>
+    }
+
+    @if (Has(Section.Spending))
+    {
+        <Panel Title="Spending" Section="Section.Spending">
+            <div class="tiles">
+                <div class="tile">
+                    <div class="muted">
+                        Month to date
+                        @if (Dashboard.Total is not null && Dashboard.Missing.Count > 0)
+                        {
+                            <span class="tag aside">Partial</span>
+                        }
+                    </div>
+                    <div class="value">@Amounts(Dashboard.Total)</div>
+                    @if (Dashboard.Missing.Count > 0)
+                    {
+                        <div class="muted small">Leaves out @string.Join(", ", Dashboard.Missing)</div>
+                    }
+                </div>
+                @foreach (var line in Dashboard.Balances)
+                {
+                    <div class="tile">
+                        <div class="muted">
+                            @line.Name balance
+                            @if (line.IsLow)
+                            {
+                                <span class="tag aside">Low</span>
+                            }
+                        </div>
+                        <div class="value">@(line.Amount?.ToString() ?? "Unknown")</div>
+                    </div>
+                }
+                @if (Dashboard.DueSoon is { Count: > 0 } due)
+                {
+                    <div class="tile">
+                        <div class="muted">Due in the next 30 days</div>
+                        <div class="value">@Amounts(due)</div>
+                    </div>
+                }
+            </div>
+            @if (Dashboard.Spending.Count > 1)
+            {
+                <div class="table-wrap">
+                    <table class="figures">
+                        <thead><tr><th scope="col">This month</th><th scope="col">Charges</th></tr></thead>
+                        <tbody>
+                            @foreach (var line in Dashboard.Spending)
+                            {
+                                <tr><th scope="row">@line.Name</th><td>@Amounts(line.Amounts)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </Panel>
+    }
+
+    @if (Has(Section.GitHub))
+    {
+        <Panel Title="GitHub" Section="Section.GitHub">
+            @if (Dashboard.Repos.Count > 0)
+            {
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th scope="col">Repository</th><th scope="col">Last push</th><th scope="col">Latest build</th></tr></thead>
+                        <tbody>
+                            @foreach (var repo in Dashboard.Repos.Select(row => row.Item))
+                            {
+                                <tr>
+                                    <th scope="row"><Anchor Href="@repo.Url">@repo.Name</Anchor></th>
+                                    <td class="cap">@(repo.PushedAt is { } pushed ? Clock.When(pushed) : "–")</td>
+                                    <td>
+                                        <Badge Kind="@Kind(repo.Build)">
+                                            <Anchor Href="@repo.Build.Url">@Words(repo.Build)</Anchor>
+                                            @if (repo.Build.Workflow is not null)
+                                            {
+                                                <span class="muted aside">@repo.Build.Workflow on @repo.Build.Branch</span>
+                                            }
+                                        </Badge>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </Panel>
+    }
+
+    @if (Has(Section.Renewals))
+    {
+        <Panel Title="Renewals" Section="Section.Renewals">
+            @if (soon.Count > 0)
+            {
+                @Table(soon)
+            }
+            @if (later.Count > 0)
+            {
+                <details>
+                    <summary>@later.Count later, from @Clock.Date(later[0].Date)</summary>
+                    @Table(later)
+                </details>
+            }
+        </Panel>
+    }
+
+    @if (empty.Count > 0)
+    {
+        <section class="card">
+            <div class="head"><h2>Not connected yet</h2></div>
+            <ul class="alerts">
+                @foreach (var (section, shows) in empty)
+                {
+                    <li>
+                        <span><strong>@section</strong><br /><span class="muted">@shows</span></span>
+                        <span class="buttons">
+                            @foreach (var provider in Dashboard.Unconnected.Where(provider => Array.Exists(provider.Sources, source => source.Section == section)))
+                            {
+                                <a class="button" href="/connections/add/@provider.Id">Connect @provider.Name</a>
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    const int Soon = 90;
+
+    static readonly (Section Section, string Shows)[] Areas =
+    [
+        (Section.Apps, "What's live in the app stores, and what's in review."),
+        (Section.Websites, "Whether your sites are up, and when their certificates expire."),
+        (Section.Spending, "What you've spent this month, and what's left of prepaid balances."),
+        (Section.GitHub, "The last push and latest build of your repositories."),
+        (Section.Renewals, "When signing certificates, profiles and domains run out.")
+    ];
+
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+
+    List<RenewalLine> soon = [];
+    List<RenewalLine> later = [];
+    List<(Section Section, string Shows)> empty = [];
+
+    protected override void OnParametersSet()
+    {
+        var limit = Clock.Today.AddDays(Soon);
+        soon = Dashboard.Renewals.FindAll(line => line.Date <= limit);
+        later = Dashboard.Renewals.FindAll(line => line.Date > limit);
+        empty = [.. Areas.Where(area => !Has(area.Section))];
+    }
+
+    // What's added by hand fills an area, too.
+    bool Has(Section section) => Dashboard.FeedsFor(section).Count > 0
+        || (section == Section.Spending && Dashboard.Spending.Count > 0)
+        || (section == Section.Renewals && Dashboard.Renewals.Count > 0);
+
+    string Day(DateOnly day) => $"{Clock.Date(day)} ({Clock.Until(day)})";
+
+    static string Amounts(List<Money> amounts) => amounts is null ? "Unknown" : amounts.Count == 0 ? "None yet" : string.Join(" + ", amounts);
+
+    static string Kind(Build build) => build.Result switch
+    {
+        BuildResult.Passed => "good",
+        BuildResult.Failed => "critical",
+        BuildResult.Running => "busy",
+        BuildResult.Unknown => "warning",
+        _ => "off"
+    };
+
+    static string Words(Build build) => build.Result switch
+    {
+        BuildResult.None => "No builds",
+        // GitHub's own word, such as "action_required".
+        BuildResult.Other => char.ToUpperInvariant(build.Conclusion[0]) + build.Conclusion[1..].Replace('_', ' '),
+        _ => $"{build.Result}"
+    };
+
+    RenderFragment Table(List<RenewalLine> lines) =>
+        @<div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Date</th><th scope="col">Cost</th></tr></thead>
+                <tbody>
+                    @foreach (var line in lines)
+                    {
+                        <tr>
+                            <th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th>
+                            <td>@line.Kind</td>
+                            <td>@Day(line.Date)</td>
+                            <td>@(line.Cost?.ToString() ?? "–")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>;
+}

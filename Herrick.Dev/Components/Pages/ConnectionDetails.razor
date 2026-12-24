@@ -1,0 +1,275 @@
+@page "/connections/{Id:int}"
+@inject ConnectionService Connections
+@inject DashboardService Dashboards
+@inject NavigationManager Navigation
+@inject Clock Clock
+
+@if (connection is null || history is null)
+{
+    return;
+}
+
+<PageTitle>@provider.Name · Herrick.Dev</PageTitle>
+
+<h1>@provider.Name</h1>
+<p class="muted">@connection.AccountName</p>
+<div class="buttons">
+    @if (connection.DisconnectedAt is null)
+    {
+        <SyncButton Wanted="(candidate, _) => candidate.Id == Id" />
+        <a class="button" href="/connections/@Id/reconnect">@provider.Replace</a>
+        @if (provider.ManageUrl is not null)
+        {
+            <Anchor Href="@provider.ManageUrl" Class="button">Open account page</Anchor>
+        }
+        <ConfirmButton Label="Disconnect" Question="Stop syncing and clear its keys from appsettings.json?" OnConfirm="Disconnect" />
+    }
+    else
+    {
+        <a class="button" href="/connections/@Id/reconnect">Connect again</a>
+        <ConfirmButton Label="Clear history" Question="Delete everything recorded for this account?" OnConfirm="Clear" />
+    }
+</div>
+
+@if (error is not null)
+{
+    <p class="banner" role="alert">@error</p>
+}
+
+@if (connection.DisconnectedAt is { } since)
+{
+    <p>Disconnected @Clock.When(since). Its history stays until you clear it.</p>
+}
+else
+{
+    <section class="card">
+        <h2>Data</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Updated</th><th scope="col">Next check</th></tr></thead>
+                <tbody>
+                    @foreach (var feed in Dashboard.FeedsOf(connection))
+                    {
+                        <tr>
+                            <th scope="row" class="cap">@feed.Source.Name</th>
+                            <td class="wrap">
+                                @if (feed.HasProblem)
+                                {
+                                    <Badge Kind="warning">
+                                        @feed.Snapshot.Error
+                                        @if (feed.Snapshot.Problem == Problem.Permission)
+                                        {
+                                            <br /><span class="muted">Your account needs @feed.Source.Needs.</span>
+                                        }
+                                    </Badge>
+                                }
+                                else if (feed.IsUnknown)
+                                {
+                                    <Badge Kind="busy">First sync</Badge>
+                                }
+                                else
+                                {
+                                    <Badge Kind="good">Up to date</Badge>
+                                }
+                            </td>
+                            <td class="cap">@(feed.IsUnknown ? "Unknown" : Clock.When(feed.Snapshot.SucceededAt.Value))</td>
+                            <td>@Next(feed)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @if (provider.Choices is not null)
+    {
+        <section class="card">
+            <h2>Tracking</h2>
+            @if (choices is null)
+            {
+                <p>@(connection.Tracked.Count == 0 ? $"All {provider.Choices}" : $"{connection.Tracked.Count} of your {provider.Choices}")</p>
+                <button type="button" disabled="@isBusy" @onclick="ListChoices">@(isBusy ? "Checking…" : "Change")</button>
+            }
+            else
+            {
+                <ChoiceList Name="@provider.Choices" Choices="choices" @bind-Tracked="tracked" />
+                <div class="buttons">
+                    <button type="button" class="primary" disabled="@isBusy" @onclick="Track">@(isBusy ? "Checking…" : "Save")</button>
+                    <button type="button" @onclick="() => choices = null">Cancel</button>
+                </div>
+            }
+        </section>
+    }
+
+    @if (Array.Exists(provider.Sources, source => source.Id == Source.Balance))
+    {
+        <section class="card">
+            <h2>Low balance</h2>
+            <form @onsubmit="() => Connections.WarnBelow(Id, lowBalance, default)">
+                <fieldset disabled="@(!RendererInfo.IsInteractive)">
+                    <label for="low">Warn me when it falls below</label>
+                    <input id="low" type="number" min="0" step="0.01" required @bind="lowBalance" />
+                    <p class="muted small">In dollars. Zero turns the warning off.</p>
+                    <button>Save</button>
+                </fieldset>
+            </form>
+        </section>
+    }
+}
+
+@if (resources.Count > 0)
+{
+    <section class="card">
+        <h2>@resources.Count.ToString("N0") @(resources.Count == 1 ? "resource" : "resources")</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Location</th></tr></thead>
+                <tbody>
+                    @foreach (var resource in resources)
+                    {
+                        <tr>
+                            <th scope="row"><Anchor Href="@resource.Url">@resource.Name</Anchor></th>
+                            <td>@resource.Type</td>
+                            <td>@resource.Group</td>
+                            <td>@resource.Location</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@if (history.Costs.Count > 0)
+{
+    <section class="card">
+        <h2>Charges</h2>
+        <div class="table-wrap">
+            <table class="figures">
+                <thead><tr><th scope="col">For</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
+                <tbody>
+                    @foreach (var cost in history.Costs)
+                    {
+                        <tr><th scope="row">@cost.Item</th><td>@cost.ThisMonth</td><td>@cost.LastMonth</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@if (history.Balances.Count > 0)
+{
+    <section class="card">
+        <h2>Balance history</h2>
+        <div class="table-wrap">
+            <table class="figures">
+                <thead><tr><th scope="col">Changed</th><th scope="col">Balance</th></tr></thead>
+                <tbody>
+                    @foreach (var reading in history.Balances)
+                    {
+                        <tr><th scope="row" class="cap">@Clock.When(reading.At)</th><td>@(new Money(reading.Amount, reading.Currency))</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@if (history.Releases.Count > 0)
+{
+    <section class="card">
+        <h2>Release history</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Seen</th><th scope="col">Live</th><th scope="col">Next</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                    @foreach (var change in history.Releases)
+                    {
+                        <tr>
+                            <th scope="row">@change.App</th>
+                            <td>@change.Store</td>
+                            <td class="cap">@Clock.When(change.At)</td>
+                            <td>@(change.Live ?? "–")</td>
+                            <td>@(change.Next ?? "–")</td>
+                            <td><ReleaseBadge State="change.State" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+    [Parameter] public int Id { get; set; }
+
+    Connection connection;
+    Provider provider;
+    History history;
+    List<Resource> resources = [];
+    List<Choice> choices;
+    List<string> tracked;
+    decimal lowBalance;
+    string error;
+    bool isBusy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var isFirst = connection is null;
+        connection = Dashboard.Find(Id);
+        if (connection is null)
+        {
+            Navigation.NotFound();
+            return;
+        }
+        provider = Dashboard.ProviderOf(connection);
+        resources = [.. connection.Snapshots.SelectMany(snapshot => snapshot.Data?.Resources ?? [])];
+        if (isFirst)
+        {
+            // Only the first time, so that a sync can't undo what's being typed.
+            lowBalance = connection.LowBalance;
+        }
+        history = await Dashboards.LoadHistory(Id);
+    }
+
+    string Next(Feed feed) => feed.Snapshot is null ? "Now"
+        : feed.Snapshot.Problem == Problem.SignIn ? "Once you replace it"
+        : Clock.Soon(feed.Snapshot.NextAttemptAt);
+
+    Task Disconnect() => Try(() => Connections.Disconnect(Id, default));
+
+    Task ListChoices() => Try(async () =>
+    {
+        choices = await Connections.Choices(connection, default);
+        tracked = connection.Tracked;
+    });
+
+    async Task Try(Func<Task> action)
+    {
+        (isBusy, error) = (true, null);
+        try
+        {
+            await action();
+        }
+        catch (ProviderException e)
+        {
+            error = e.Message;
+        }
+        isBusy = false;
+    }
+
+    async Task Track()
+    {
+        isBusy = true;
+        await Connections.Track(Id, tracked, default);
+        (isBusy, choices) = (false, null);
+    }
+
+    async Task Clear()
+    {
+        await Connections.ClearHistory(Id, default);
+        Navigation.NavigateTo("/connections");
+    }
+}

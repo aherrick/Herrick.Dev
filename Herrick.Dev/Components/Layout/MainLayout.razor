@@ -1,0 +1,65 @@
+@* Loads the dashboard for every page, and again whenever something changes. *@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject DashboardService Dashboards
+@inject SyncService Sync
+
+<header>
+    <a class="brand" href="/"><img src="@Assets["favicon.svg"]" alt="" width="24" height="24" />Herrick.Dev</a>
+    @* The first screen has one thing to do, so there's nowhere else to go yet. *@
+    @if (dashboard is { IsNew: false })
+    {
+        <nav>
+            <NavLink href="/" Match="NavLinkMatch.All">Home</NavLink>
+            <NavLink href="/connections">Connections</NavLink>
+            <NavLink href="/expenses">Expenses</NavLink>
+        </nav>
+    }
+</header>
+<main>
+    @if (dashboard is not null)
+    {
+        <CascadingValue Value="dashboard">@Body</CascadingValue>
+    }
+</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Something went wrong. <a href="." class="reload">Reload</a>
+</div>
+
+@code {
+    Dashboard dashboard;
+    bool isLoading;
+    bool isOutdated;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Sync.Changed += Reload;
+        await Load();
+    }
+
+    void Reload() => _ = InvokeAsync(async () =>
+    {
+        await Load();
+        StateHasChanged();
+    });
+
+    // One load at a time, so that an older one can't finish last and hide what's new.
+    async Task Load()
+    {
+        isOutdated = true;
+        if (isLoading)
+        {
+            return;
+        }
+        isLoading = true;
+        while (isOutdated)
+        {
+            isOutdated = false;
+            dashboard = await Dashboards.Load();
+        }
+        isLoading = false;
+    }
+
+    public void Dispose() => Sync.Changed -= Reload;
+}

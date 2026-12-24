@@ -1,0 +1,117 @@
+using System.Text.Json.Serialization;
+
+namespace Herrick.Dev.Data;
+
+/// <summary>
+/// What one source reported. Each provider fills in the lists it has, and the dashboard shows them without knowing whose
+/// they are.
+/// </summary>
+public sealed record SourceData
+{
+    public List<AppRelease> Apps { get; init; } = [];
+
+    public List<SiteCheck> Sites { get; init; } = [];
+
+    public List<Repo> Repos { get; init; } = [];
+
+    public List<Resource> Resources { get; init; } = [];
+
+    public List<Renewal> Renewals { get; init; } = [];
+
+    /// <summary>What's left of prepaid credit.</summary>
+    public Money Balance { get; init; }
+
+    /// <summary>Daily charges. They're saved in a table of their own, so the snapshot leaves them out.</summary>
+    [JsonIgnore]
+    public List<Cost> Costs { get; init; } = [];
+
+    /// <summary>The first day <see cref="Costs"/> covers. Saved costs from then on are replaced, as providers revise them.</summary>
+    [JsonIgnore]
+    public DateOnly CostsSince { get; init; }
+}
+
+public enum ReleaseState
+{
+    None,
+    Draft,
+    Testing,
+    WaitingForReview,
+    InReview,
+    Rejected,
+    /// <summary>Approved, and waiting for the developer to release it.</summary>
+    Approved,
+    /// <summary>Approved, and on its way without the developer.</summary>
+    Processing,
+    RollingOut,
+    Live,
+    Removed
+}
+
+/// <summary>An app in one store: the version people can get, and the one on its way, if any.</summary>
+/// <param name="State">Where the next version is, or the live one when there's no next.</param>
+/// <param name="Detail">What the state alone doesn't say, such as "day 3 of 7".</param>
+public sealed record AppRelease(string Id, string Name, string Store, string Live, string Next, ReleaseState State,
+    string Detail, string Url);
+
+/// <param name="Problem">Why visitors can't use the site, or null when it's up.</param>
+/// <param name="CertificateExpires">Null for a site without HTTPS, or one that didn't get as far as a certificate.</param>
+public sealed record SiteCheck(string Url, string Problem, DateTimeOffset? CertificateExpires)
+{
+    [JsonIgnore]
+    public bool IsUp => Problem is null;
+}
+
+public enum BuildResult
+{
+    None,
+    Passed,
+    Failed,
+    Running,
+    /// <summary>It ended some other way, such as cancelled or skipped.</summary>
+    Other,
+    /// <summary>The repository can be seen, but not its builds.</summary>
+    Unknown
+}
+
+public sealed record Repo(string Name, string Url, DateTimeOffset? PushedAt, Build Build);
+
+/// <param name="Conclusion">GitHub's own word for how it ended.</param>
+public sealed record Build(BuildResult Result, string Conclusion = null, string Workflow = null, string Branch = null,
+    DateTimeOffset? At = null, string Url = null);
+
+/// <summary>Something running in a cloud account.</summary>
+public sealed record Resource(string Name, string Type, string Group, string Location, string Url);
+
+public enum RenewalKind
+{
+    Certificate,
+    Profile,
+    Domain,
+    Token
+}
+
+/// <param name="Url">Where to renew it, when that's known.</param>
+/// <param name="Registrar">Who a domain is registered with.</param>
+public sealed record Renewal(string Name, RenewalKind Kind, DateTimeOffset Expires, string Url, string Registrar = null);
+
+public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency);
+
+public sealed record Money(decimal Amount, string Currency)
+{
+    /// <summary>One sum for each currency, as they can't be added together.</summary>
+    public static List<Money> Total(IEnumerable<Money> amounts) =>
+        [.. amounts.GroupBy(money => money.Currency).Select(group => new Money(group.Sum(money => money.Amount), group.Key))];
+
+    public override string ToString()
+    {
+        var symbol = Currency switch
+        {
+            "USD" => "$",
+            "EUR" => "€",
+            "GBP" => "£",
+            _ => $"{Currency} "
+        };
+        // A fraction of a cent isn't nothing.
+        return Amount is > 0 and < 0.005m ? $"<{symbol}0.01" : $"{(Amount < 0 ? "-" : "")}{symbol}{Math.Abs(Amount):N2}";
+    }
+}

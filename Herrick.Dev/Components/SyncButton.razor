@@ -1,0 +1,18 @@
+@* Asks the providers now, whenever they were due. *@
+@inject SyncService Sync
+
+<button type="button" disabled="@isBusy" @onclick="Run">@(isBusy ? "Checking…" : Label)</button>
+
+@code {
+    [Parameter, EditorRequired] public Func<Connection, Source, bool> Wanted { get; set; }
+    [Parameter] public string Label { get; set; } = "Refresh";
+
+    bool isBusy;
+
+    async Task Run()
+    {
+        isBusy = true;
+        await Sync.Sync(Wanted, CancellationToken.None);
+        isBusy = false;
+    }
+}

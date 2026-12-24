@@ -1,0 +1,19 @@
+@* A link that opens other sites in a tab of their own. Without an address, it's only the text. *@
+@if (Href is null)
+{
+    @ChildContent
+}
+else if (Href.StartsWith('/'))
+{
+    <a href="@Href" class="@Class">@ChildContent</a>
+}
+else
+{
+    <a href="@Href" class="@Class" target="_blank" rel="noreferrer">@ChildContent</a>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Href { get; set; }
+    [Parameter] public string Class { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; }
+}

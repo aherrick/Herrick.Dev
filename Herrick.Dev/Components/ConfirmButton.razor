@@ -1,0 +1,27 @@
+@* A button for what can't be undone. It asks first. *@
+@if (isAsking)
+{
+    <span class="confirm" role="group" aria-label="@Label">
+        @Question
+        <button type="button" class="danger" @onclick="Confirm">@Label</button>
+        <button type="button" @onclick="() => isAsking = false">Cancel</button>
+    </span>
+}
+else
+{
+    <button type="button" @onclick="() => isAsking = true">@Label</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; }
+    [Parameter, EditorRequired] public string Question { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnConfirm { get; set; }
+
+    bool isAsking;
+
+    async Task Confirm()
+    {
+        isAsking = false;
+        await OnConfirm.InvokeAsync();
+    }
+}

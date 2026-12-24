@@ -1,0 +1,23 @@
+@page "/connections/add"
+
+<PageTitle>Add connection · Herrick.Dev</PageTitle>
+
+<h1>Add connection</h1>
+<p class="muted">Pick one. Each works without the others, and Herrick.Dev only reads.</p>
+<div class="cards">
+    @foreach (var provider in Dashboard.Unconnected)
+    {
+        <a class="card" href="/connections/add/@provider.Id">
+            <strong>@provider.Name</strong>
+            <span class="muted">@provider.Shows</span>
+        </a>
+    }
+    <a class="card" href="/expenses">
+        <strong>Something else</strong>
+        <span class="muted">Add an expense or renewal by hand, such as a membership or a domain</span>
+    </a>
+</div>
+
+@code {
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+}

@@ -1,0 +1,17 @@
+@* A state that reads without its color: an icon, then the words. *@
+<span class="state"><span class="badge @Kind" aria-hidden="true">@icon</span><span>@ChildContent</span></span>
+
+@code {
+    /// <summary>good, busy, warning, critical or off.</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; }
+
+    string icon => Kind switch
+    {
+        "good" => "✓",
+        "busy" => "…",
+        "warning" => "!",
+        "critical" => "✕",
+        _ => "–"
+    };
+}

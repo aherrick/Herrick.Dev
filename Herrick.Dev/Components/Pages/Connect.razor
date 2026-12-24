@@ -1,0 +1,292 @@
+@page "/connections/add/{ProviderId}"
+@page "/connections/{ConnectionId:int}/reconnect"
+@implements IDisposable
+@inject IEnumerable<Provider> Providers
+@inject ConnectionService Connections
+@inject SyncService Sync
+@inject SignIns SignIns
+@inject SettingsFile Settings
+@inject NavigationManager Navigation
+
+@if (provider is null)
+{
+    return;
+}
+
+<PageTitle>@title · Herrick.Dev</PageTitle>
+
+<h1>@title</h1>
+<p class="muted">@(connection is null ? $"{provider.Shows}." : connection.AccountName)</p>
+
+@if (error is not null)
+{
+    <p class="banner" role="alert">@error</p>
+}
+
+@if (account is null)
+{
+    <section class="card">
+        <h2>What you need</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">To see</th><th scope="col">Your account needs</th></tr></thead>
+                <tbody>
+                    @foreach (var source in provider.Sources)
+                    {
+                        <tr><th scope="row" class="cap">@source.Name</th><td class="wrap">@source.Needs@(source.Setting is null ? null : " (optional)")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <ol>
+            @foreach (var step in provider.Steps)
+            {
+                <li>@step</li>
+            }
+        </ol>
+        <p><strong>Charges:</strong> @provider.Charges</p>
+        @if (provider.SetupUrl is not null)
+        {
+            <Anchor Href="@provider.SetupUrl" Class="button">Open the setup page</Anchor>
+        }
+    </section>
+
+    <section class="card">
+        <form @onsubmit="Submit">
+            <fieldset disabled="@(!RendererInfo.IsInteractive)">
+                <h2>@(signsIn ? "Sign in" : "Enter it here")</h2>
+                @foreach (var field in provider.Fields)
+                {
+                    <label for="@field.Key">@field.Label@(field.IsOptional ? " (optional)" : null)</label>
+                    @* A secret is hidden by the stylesheet, as the browser offers to save what's typed in a password box. *@
+                    @if (field.IsList || field.File is not null)
+                    {
+                        <textarea id="@field.Key" class="@(field.IsSecret ? "secret" : null)" rows="4" maxlength="@LongestText" autocomplete="off" spellcheck="false"
+                                  required="@IsRequired(field)" @bind="values[field.Key]"></textarea>
+                    }
+                    else
+                    {
+                        <input id="@field.Key" class="@(field.IsSecret ? "secret" : null)" autocomplete="off" spellcheck="false"
+                               required="@IsRequired(field)" @bind="values[field.Key]" />
+                    }
+                    @if (field.File is not null)
+                    {
+                        <InputFile id="@($"{field.Key}File")" aria-label="@($"{field.Label} file")" accept="@field.File" OnChange="change => ReadFile(field, change)" />
+                    }
+                    <p class="muted small">
+                        @field.Help
+                        @(field.File is null ? null : "Paste it, or choose the file.")
+                        @(field.IsSecret && !IsRequired(field) ? "Leave it empty to keep the saved one." : null)
+                    </p>
+                }
+                <button class="primary" disabled="@isBusy">
+                    @(isBusy ? "Checking…" : signsIn ? "Sign in with Microsoft" : "Continue")
+                </button>
+                <p class="muted small">@kept</p>
+            </fieldset>
+        </form>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h2>@account.Name</h2>
+        @if (provider.Choices is not null)
+        {
+            <ChoiceList Name="@provider.Choices" Choices="account.Choices" Tracked="access.Tracked" TrackedChanged="Choose" />
+        }
+        @if (tests.Count > 0)
+        {
+            <ul class="alerts">
+                @foreach (var (source, outcome) in tests)
+                {
+                    <li class="cap">
+                        @if (outcome.Problem == Problem.None)
+                        {
+                            <Badge Kind="good">@source.Name</Badge>
+                        }
+                        else
+                        {
+                            <Badge Kind="warning">
+                                <strong>@source.Name</strong><br />
+                                <span class="muted">
+                                    @(outcome.Problem == Problem.Permission ? $"Your account needs {source.Needs}. " : null)@outcome.Error
+                                </span>
+                            </Badge>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        <div class="buttons">
+            <button type="button" class="primary" disabled="@isBusy" @onclick="Test">@(isBusy ? "Checking…" : hasFailed ? "Test again" : "Test and save")</button>
+            @if (hasFailed && !isBusy)
+            {
+                <button type="button" @onclick="() => Try(Save)">Save anyway</button>
+            }
+        </div>
+    </section>
+}
+<p><a href="@(connection is null ? "/connections/add" : $"/connections/{connection.Id}")">Cancel</a></p>
+
+@code {
+    // Several times the size of any key, and little enough for the browser to send in one go.
+    const int LongestText = 20_000;
+
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+    [Parameter] public string ProviderId { get; set; }
+    /// <summary>The connection to repair. Without one, this adds a new one.</summary>
+    [Parameter] public int? ConnectionId { get; set; }
+    /// <summary>Set on the way back from Microsoft's sign-in page.</summary>
+    [SupplyParameterFromQuery] public string SignIn { get; set; }
+
+    readonly CancellationTokenSource leaving = new();
+    readonly Dictionary<string, string> values = [];
+    readonly Dictionary<Source, Outcome> tests = [];
+    Dictionary<string, string> saved;
+    Provider provider;
+    Connection connection;
+    Access access;
+    Account account;
+    string error;
+    bool isBusy;
+
+    string title => connection is null ? $"Connect {provider.Name}" : provider.Replace;
+
+    bool signsIn => provider is Azure;
+
+    string kept => signsIn
+        ? $"Saved on this PC as plain text: the IDs in {Settings.Path}, and your sign-in in the database beside it."
+        : $"Saved on this PC as plain text, in {Settings.Path}.";
+
+    bool hasFailed => tests.Values.Any(outcome => outcome.Problem != Problem.None);
+
+    protected override async Task OnInitializedAsync()
+    {
+        connection = ConnectionId is { } id ? Dashboard.Find(id) : null;
+        provider = connection is not null
+            ? Dashboard.ProviderOf(connection)
+            : Providers.FirstOrDefault(p => ConnectionId is null && p.Id == ProviderId);
+        if (provider is null)
+        {
+            Navigation.NotFound();
+            return;
+        }
+        // Each provider has one account, so adding one that's there means changing it.
+        if (connection is null && Dashboard.Connections.Find(c => c.Provider == provider.Id) is { } connected)
+        {
+            Navigation.NavigateTo($"/connections/{connected.Id}/reconnect", replace: true);
+        }
+
+        var signIn = SignIns.Find(SignIn);
+        saved = Settings.Read(provider);
+        foreach (var field in provider.Fields)
+        {
+            values[field.Key] = field.IsSecret ? ""
+                : (signIn?.Access.Settings ?? saved).GetValueOrDefault(field.Key) ?? connection?.Settings.GetValueOrDefault(field.Key) ?? "";
+        }
+        if (signIn is { IsFinished: true })
+        {
+            error = signIn.Error;
+            // The page is drawn once before it's connected to the browser. Only the second time counts.
+            if (error is null && RendererInfo.IsInteractive)
+            {
+                access = signIn.Access;
+                await Verify();
+            }
+        }
+    }
+
+    // A key that's in the settings file already doesn't have to be entered again.
+    bool IsRequired(Field field) => !field.IsOptional && !(field.IsSecret && saved.ContainsKey(field.Key));
+
+    async Task ReadFile(Field field, InputFileChangeEventArgs change)
+    {
+        error = null;
+        values[field.Key] = "";
+        // Canceling the browser's dialog counts as a change to no file.
+        if (change.FileCount == 0)
+        {
+            return;
+        }
+        if (change.File.Size > LongestText)
+        {
+            error = $"{change.File.Name} is too big to be a key.";
+            return;
+        }
+        using var reader = new StreamReader(change.File.OpenReadStream());
+        values[field.Key] = await reader.ReadToEndAsync(leaving.Token);
+    }
+
+    Task Submit() => Try(async () =>
+    {
+        access = Access.From(provider, provider.Fields.ToDictionary(field => field.Key,
+            field => field.IsSecret && values[field.Key].Length == 0 ? saved.GetValueOrDefault(field.Key) : values[field.Key]));
+        if (signsIn)
+        {
+            Navigation.NavigateTo(SignIns.Start(access.Settings, ConnectionId), forceLoad: true);
+            return;
+        }
+        await Verify();
+    });
+
+    Task Verify() => Try(async () =>
+    {
+        var verified = await Connections.Verify(provider, access, leaving.Token);
+        if (connection is null)
+        {
+            account = verified;
+            return;
+        }
+        await Connections.Reconnect(connection.Id, verified, access, leaving.Token);
+        SignIns.Forget(SignIn);
+        Navigation.NavigateTo($"/connections/{connection.Id}");
+    });
+
+    void Choose(List<string> tracked)
+    {
+        access.Tracked = tracked;
+        // The results were for the old choice.
+        tests.Clear();
+    }
+
+    Task Test() => Try(async () =>
+    {
+        tests.Clear();
+        foreach (var source in provider.SourcesFor(access.Settings))
+        {
+            tests[source] = await Sync.Fetch(provider, source, access, leaving.Token);
+            StateHasChanged();
+        }
+        if (!hasFailed)
+        {
+            await Save();
+        }
+    });
+
+    async Task Save()
+    {
+        await Connections.Save(provider, account, access, tests, leaving.Token);
+        SignIns.Forget(SignIn);
+        Navigation.NavigateTo("/");
+    }
+
+    async Task Try(Func<Task> action)
+    {
+        (isBusy, error) = (true, null);
+        try
+        {
+            await action();
+        }
+        catch (ProviderException e)
+        {
+            error = e.Message;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    public void Dispose() => leaving.Cancel();
+}

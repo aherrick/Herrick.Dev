@@ -1,0 +1,42 @@
+@* A part of the Home page: how fresh it is, a button to refresh it, and what it shows. *@
+@inject Clock Clock
+
+<section class="card">
+    <div class="head">
+        <h2>@Title</h2>
+        <span class="freshness">
+            @if (synced.Count > 0)
+            {
+                <span class="muted">Updated @Clock.When(synced.Min(feed => feed.Snapshot.SucceededAt.Value))</span>
+            }
+            @foreach (var feed in feeds.Except(synced))
+            {
+                <Badge Kind="warning">
+                    @feed.Provider.Name @feed.Source.Name:
+                    @(feed.IsUnknown ? "Unknown" : $"last updated {Clock.When(feed.Snapshot.SucceededAt.Value)}")
+                </Badge>
+            }
+        </span>
+        @if (feeds.Count > 0)
+        {
+            <SyncButton Wanted="(_, source) => source.Section == Section" />
+        }
+    </div>
+    @ChildContent
+</section>
+
+@code {
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; }
+    [Parameter, EditorRequired] public Section Section { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; }
+
+    List<Feed> feeds = [];
+    List<Feed> synced = [];
+
+    protected override void OnParametersSet()
+    {
+        feeds = Dashboard.FeedsFor(Section);
+        synced = feeds.FindAll(feed => !feed.IsUnknown && !feed.HasProblem);
+    }
+}

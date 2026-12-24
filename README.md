@@ -1,0 +1,93 @@
+# Herrick.Dev
+
+[![Test](https://github.com/aherrick/Herrick.Dev/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/aherrick/Herrick.Dev/actions/workflows/test.yml)
+
+A Windows tray app with a dashboard for the apps, websites and paid services you run. It shows what's live or in review, what you've spent this month and what needs you. It runs on your own PC with your own accounts, and it only reads.
+
+![The dashboard with made-up accounts: what needs attention, then apps, websites and spending](assets/home.png)
+
+## Install
+
+1. Get the installer from the [latest release](https://github.com/aherrick/Herrick.Dev/releases/latest): `win-x64` for most PCs, `win-arm64` for ARM ones. Windows may warn that it isn't signed: choose **More info**, then **Run anyway**.
+2. The dashboard opens at `http://localhost:7342`, and the app stays in the tray. Until you connect an account, it contacts nobody.
+3. Choose **Add connection**, or right-click the tray icon, choose **Open settings** and fill in your keys there.
+
+The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
+
+## Settings
+
+Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates it blank, and picks up what you change within seconds:
+
+```json
+{
+  "Port": 7342,
+  "Azure": { "TenantId": "", "ClientId": "" },
+  "GitHub": { "Token": "" },
+  "Apple": { "IssuerId": "", "KeyId": "", "PrivateKey": "" },
+  "GooglePlay": { "ServiceAccountKey": "" },
+  "GoogleCloud": { "ServiceAccountKey": "", "BillingTable": "" },
+  "X": { "BearerToken": "" },
+  "BrightData": { "ApiKey": "" },
+  "Websites": { "Pages": [], "Domains": [] }
+}
+```
+
+- Fill in a part to connect that account, and empty it to disconnect. **Add connection** and **Disconnect** in the dashboard do the same to this file.
+- Apple's `PrivateKey` is the text of the `.p8` file on one line, with a space or `\n` for each line break.
+- A `ServiceAccountKey` is Google's JSON file, pasted in as it is.
+- A new `Port` counts after a restart.
+
+**The keys are plain text**, so anyone who can open that file can use them. Never put it in a repository; this one's `.gitignore` leaves it out in case a copy strays in.
+
+## Connections
+
+Connect only what you use. Before you enter anything, the dashboard lists the access each feature needs, any charges to expect and a link to the provider's setup page.
+
+| Provider | Shows | Connect it with |
+| --- | --- | --- |
+| Azure | This month's spending and your resources | An app registration of your own, then Microsoft's sign-in |
+| GitHub | Last push and latest build of your 15 most recently pushed repositories | A fine-grained token that can read Actions |
+| Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
+| Google Play | Live versions, reviews and rollouts | A service account key |
+| Google Cloud | This month's spending and your projects | A service account key, and a billing export to BigQuery for the spending |
+| X | API credits left, and how fast they're used | An app's Bearer token |
+| Bright Data | Balance left and this month's charges | An API key with the Finance permission |
+| Websites | Whether your sites are up, and when their certificates and domains expire | A list of addresses |
+
+Under **Expenses**, add by hand what no provider reports, such as a membership or a domain.
+
+Azure's app registration is free, and only you use it. Register one for a single tenant, then enter its two IDs and sign in. On its **Authentication** page, add this as a custom redirect URI for **Mobile and desktop applications**:
+
+```text
+http://localhost:7342/oauth/callback
+```
+
+## What the numbers mean
+
+- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and resources, and daily for billing and expirations. **Refresh** checks now.
+- When a check fails, the last good result stays, with its time. Something that never synced is **Unknown**, not $0. A total that leaves something out is **Partial**, and says what's missing.
+- Failed checks are retried, with longer and longer waits. A rejected sign-in or key waits for you, under **Needs attention**.
+- Prepaid credit counts as spent when it's used, not when you buy it.
+
+## Your data
+
+Everything is in `%LOCALAPPDATA%\Herrick.Dev`: the settings, a database with your history and your Microsoft sign-in, and two weeks of logs. The app answers only your own PC, talks to each provider directly and has no telemetry.
+
+**Disconnect** removes an account's keys, and **Clear history** deletes the rest of it. Updating or uninstalling the app leaves the folder alone, so to remove everything, uninstall the app and delete it.
+
+## Build and release
+
+You need the .NET 11 SDK (`winget install Microsoft.DotNet.SDK.11`).
+
+```powershell
+dotnet run --project Herrick.Dev           # the tray app, with the same settings and data as an installed one
+dotnet test --project Herrick.Dev.Tests    # offline, with made-up accounts
+```
+
+Exit an installed copy first, as only one can use the port.
+
+To add a provider, write one class in `Herrick.Dev/Providers`, like `GitHub.cs`, then register it in `Server.cs`.
+
+To release, push to `main`, then run the **Release** workflow in the Actions tab. It publishes the installers to a GitHub release, where installed copies find their update.
+
+Licensed under the [MIT License](LICENSE).

@@ -1,0 +1,20 @@
+@* Which subscriptions, apps or repositories to show. *@
+<p class="muted">Choose the @Name to show. With none chosen you'll see them all, including any you add later.</p>
+<div class="choices">
+    @foreach (var choice in Choices)
+    {
+        <label>
+            <input type="checkbox" checked="@Tracked.Contains(choice.Id)" @onchange="change => Toggle(choice.Id, (bool)change.Value)" />
+            @choice.Name
+        </label>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; }
+    [Parameter, EditorRequired] public List<Choice> Choices { get; set; }
+    [Parameter, EditorRequired] public List<string> Tracked { get; set; }
+    [Parameter] public EventCallback<List<string>> TrackedChanged { get; set; }
+
+    Task Toggle(string id, bool isOn) => TrackedChanged.InvokeAsync(isOn ? [.. Tracked, id] : [.. Tracked.Where(tracked => tracked != id)]);
+}

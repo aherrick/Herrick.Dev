@@ -1,0 +1,21 @@
+<Badge Kind="@look.Kind">@look.Words@(Detail is null || State == ReleaseState.Testing ? null : $", {Detail}")</Badge>
+
+@code {
+    [Parameter, EditorRequired] public ReleaseState State { get; set; }
+    [Parameter] public string Detail { get; set; }
+
+    (string Kind, string Words) look => State switch
+    {
+        ReleaseState.Draft => ("off", "Draft"),
+        ReleaseState.Testing => ("good", $"In {Detail ?? "testing"}"),
+        ReleaseState.WaitingForReview => ("busy", "Waiting for review"),
+        ReleaseState.InReview => ("busy", "In review"),
+        ReleaseState.Rejected => ("critical", "Rejected"),
+        ReleaseState.Approved => ("warning", "Approved, waiting for you"),
+        ReleaseState.Processing => ("busy", "Approved, going live"),
+        ReleaseState.RollingOut => ("busy", "Rolling out"),
+        ReleaseState.Live => ("good", "Live"),
+        ReleaseState.Removed => ("warning", "Removed from sale"),
+        _ => ("off", "Nothing submitted")
+    };
+}

@@ -1,0 +1,182 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json.Nodes;
+using Herrick.Dev.Data;
+using Herrick.Dev.Providers;
+using Herrick.Dev.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+// Every test has an app, a port and a data folder of its own, so they can all run at once.
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.All)]
+
+namespace Herrick.Dev.Tests;
+
+/// <summary>
+/// The whole app, with fake providers, a clock to move and a data folder of its own. It only listens or syncs when a test
+/// says so, and nothing reaches a real provider.
+/// </summary>
+public sealed class TestApp : IAsyncDisposable
+{
+    static TestApp() => CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+
+    readonly string[] args;
+    WebApplication app;
+
+    /// <param name="args">Added to the app's command line.</param>
+    public TestApp(params string[] args)
+    {
+        this.args = args;
+        app = Build();
+    }
+
+    public FakeProviders Providers { get; } = new();
+
+    public TestClock Time { get; } = new();
+
+    public string Folder { get; } = Directory.CreateTempSubdirectory("herrick-dev-test-").FullName;
+
+    public int Port { get; } = FreePort();
+
+    public string Url => $"http://localhost:{Port}";
+
+    public string SettingsPath => Path.Combine(Folder, "appsettings.json");
+
+    WebApplication Build() => Server.Build(["--Port", $"{Port}", "--DataFolder", Folder, .. args], services =>
+    {
+        services.AddSingleton<HttpMessageHandler>(Providers);
+        services.AddSingleton<TimeProvider>(Time);
+        services.AddSingleton<Network>(new FakeNetwork(Providers));
+    });
+
+    public T Get<T>() => app.Services.GetRequiredService<T>();
+
+    public Provider Provider(string id) => Get<IEnumerable<Provider>>().Single(provider => provider.Id == id);
+
+    public Task<Dashboard> Dashboard() => Get<DashboardService>().Load();
+
+    /// <summary>Lets some time pass, then does what the app does in the background every few seconds.</summary>
+    public async Task<Dashboard> SyncAfter(TimeSpan time)
+    {
+        Time.Now += time;
+        await Get<Worker>().Round(default);
+        return await Dashboard();
+    }
+
+    /// <summary>Changes one part of the settings file, as the user would in an editor.</summary>
+    public void FillIn(string part, string json)
+    {
+        var settings = JsonNode.Parse(File.ReadAllText(SettingsPath));
+        settings[part] = JsonNode.Parse(json);
+        File.WriteAllText(SettingsPath, settings.ToJsonString());
+    }
+
+    /// <summary>Listens and syncs, as it does for a user.</summary>
+    public Task Start() => app.StartAsync();
+
+    /// <summary>Closes the app and opens it again with the same data.</summary>
+    public async Task Restart()
+    {
+        await Close();
+        app = Build();
+    }
+
+    async Task Close()
+    {
+        await app.StopAsync();
+        await app.DisposeAsync();
+    }
+
+    /// <summary>Connects an account the way the page does: verify, test, save.</summary>
+    public async Task<int> Connect(string providerId, Access access)
+    {
+        var (provider, connections) = (Provider(providerId), Get<ConnectionService>());
+        var account = await connections.Verify(provider, access, default);
+        var tests = new Dictionary<Source, Outcome>();
+        foreach (var source in provider.SourcesFor(access.Settings))
+        {
+            tests[source] = await Get<SyncService>().Fetch(provider, source, access, default);
+        }
+        return await connections.Save(provider, account, access, tests, default);
+    }
+
+    /// <summary>Everything the app has written to disk but the settings file, as text.</summary>
+    public string EverythingElseOnDisk()
+    {
+        SqliteConnection.ClearAllPools();
+        return string.Concat(Directory.GetFiles(Folder, "*", SearchOption.AllDirectories).Where(file => file != SettingsPath)
+            .Select(file => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file))));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Close();
+        // SQLite keeps its file open for the next connection until it's told to let go.
+        SqliteConnection.ClearAllPools();
+        Directory.Delete(Folder, recursive: true);
+    }
+
+    static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    sealed class FakeNetwork(FakeProviders providers) : Network
+    {
+        public override bool IsOffline => providers.IsOffline;
+    }
+}
+
+/// <summary>A clock that starts on December 15, 2026 at 10:00 AM, five hours behind UTC.</summary>
+public sealed class TestClock : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = new(2026, 12, 15, 15, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => Now;
+
+    public override TimeZoneInfo LocalTimeZone { get; } = TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromHours(-5), "Test", "Test");
+}
+
+/// <summary>Answers in place of every provider, with what the test says.</summary>
+public sealed class FakeProviders : HttpMessageHandler
+{
+    // Everything else the app sends has to be a GET. These only read, too.
+    static readonly string[] ReadingPosts =
+        ["/oauth2/v2.0/token", "oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json"];
+
+    readonly List<(string Part, Func<HttpRequestMessage, string, HttpResponseMessage> Answer)> answers = [];
+
+    public List<string> Requests { get; } = [];
+
+    public bool IsOffline { get; set; }
+
+    /// <summary>Answers requests whose address contains this. The latest answer given for an address counts.</summary>
+    public void Answer(string part, string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        Answer(part, (_, _) => Json(json, status));
+
+    public void Answer(string part, Func<HttpRequestMessage, string, HttpResponseMessage> answer) => answers.Insert(0, (part, answer));
+
+    public static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(json) };
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var url = request.RequestUri.ToString();
+        Assert.True(request.Method == HttpMethod.Get || ReadingPosts.Any(url.Contains), $"{request.Method} {url} might change something.");
+        lock (Requests)
+        {
+            Requests.Add(url);
+        }
+        if (IsOffline)
+        {
+            throw new HttpRequestException("No such host is known.");
+        }
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        var (_, answer) = answers.Find(entry => url.Contains(entry.Part));
+        return answer?.Invoke(request, body) ?? throw new InvalidOperationException($"The test has no answer for {url}");
+    }
+}
