@@ -1,0 +1,31 @@
+@* One of the things a provider asks for. *@
+<label for="@Field.Key">@Field.Label@(Field.IsOptional ? " (optional)" : null)</label>
+@* A secret is hidden by the stylesheet, as the browser offers to save what's typed in a password box. *@
+@if (Field.IsList || Field.File is not null)
+{
+    <textarea id="@Field.Key" class="@(Field.IsSecret ? "secret" : null)" rows="4" maxlength="@Longest" autocomplete="off" spellcheck="false"
+              required="@IsRequired" @bind:get="Value" @bind:set="ValueChanged.InvokeAsync"></textarea>
+}
+else
+{
+    <input id="@Field.Key" class="@(Field.IsSecret ? "secret" : null)" autocomplete="off" spellcheck="false"
+           required="@IsRequired" @bind:get="Value" @bind:set="ValueChanged.InvokeAsync" />
+}
+@ChildContent
+<p class="muted small">
+    @Field.Help
+    @(Field.File is null ? null : "Paste it, or choose the file.")
+    @(Field.IsSecret && !IsRequired ? "Leave it empty to keep the saved one." : null)
+</p>
+
+@code {
+    /// <summary>Several times the size of any key, and little enough for the browser to send in one go.</summary>
+    public const int Longest = 20_000;
+
+    [Parameter, EditorRequired] public Field Field { get; set; }
+    [Parameter, EditorRequired] public string Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool IsRequired { get; set; }
+    /// <summary>Another way to fill it in.</summary>
+    [Parameter] public RenderFragment ChildContent { get; set; }
+}

@@ -15,8 +15,8 @@
 
 <PageTitle>@title · Herrick.Dev</PageTitle>
 
-<h1>@title</h1>
-<p class="muted">@(connection is null ? $"{provider.Shows}." : connection.AccountName)</p>
+<h1><ProviderIcon Provider="provider" />@title</h1>
+<p class="muted">@(connection is null ? $"{provider.Shows}. Herrick.Dev only reads." : connection.AccountName)</p>
 
 @if (error is not null)
 {
@@ -57,27 +57,12 @@
                 <h2>@(signsIn ? "Sign in" : "Enter it here")</h2>
                 @foreach (var field in provider.Fields)
                 {
-                    <label for="@field.Key">@field.Label@(field.IsOptional ? " (optional)" : null)</label>
-                    @* A secret is hidden by the stylesheet, as the browser offers to save what's typed in a password box. *@
-                    @if (field.IsList || field.File is not null)
-                    {
-                        <textarea id="@field.Key" class="@(field.IsSecret ? "secret" : null)" rows="4" maxlength="@LongestText" autocomplete="off" spellcheck="false"
-                                  required="@IsRequired(field)" @bind="values[field.Key]"></textarea>
-                    }
-                    else
-                    {
-                        <input id="@field.Key" class="@(field.IsSecret ? "secret" : null)" autocomplete="off" spellcheck="false"
-                               required="@IsRequired(field)" @bind="values[field.Key]" />
-                    }
-                    @if (field.File is not null)
-                    {
-                        <InputFile id="@($"{field.Key}File")" aria-label="@($"{field.Label} file")" accept="@field.File" OnChange="change => ReadFile(field, change)" />
-                    }
-                    <p class="muted small">
-                        @field.Help
-                        @(field.File is null ? null : "Paste it, or choose the file.")
-                        @(field.IsSecret && !IsRequired(field) ? "Leave it empty to keep the saved one." : null)
-                    </p>
+                    <FieldInput Field="field" @bind-Value="values[field.Key]" IsRequired="IsRequired(field)">
+                        @if (field.File is not null)
+                        {
+                            <InputFile id="@($"{field.Key}File")" aria-label="@($"{field.Label} file")" accept="@field.File" OnChange="change => ReadFile(field, change)" />
+                        }
+                    </FieldInput>
                 }
                 <button class="primary" disabled="@isBusy">
                     @(isBusy ? "Checking…" : signsIn ? "Sign in with Microsoft" : "Continue")
@@ -119,7 +104,9 @@ else
             </ul>
         }
         <div class="buttons">
-            <button type="button" class="primary" disabled="@isBusy" @onclick="Test">@(isBusy ? "Checking…" : hasFailed ? "Test again" : "Test and save")</button>
+            <button type="button" class="primary" disabled="@(isBusy || access.Tracked is null)" @onclick="Test">
+                @(isBusy ? "Checking…" : hasFailed ? "Test again" : "Test and save")
+            </button>
             @if (hasFailed && !isBusy)
             {
                 <button type="button" @onclick="() => Try(Save)">Save anyway</button>
@@ -127,12 +114,9 @@ else
         </div>
     </section>
 }
-<p><a href="@(connection is null ? "/connections/add" : $"/connections/{connection.Id}")">Cancel</a></p>
+<p><a href="@(connection is null ? "/connections" : $"/connections/{connection.Id}")">Cancel</a></p>
 
 @code {
-    // Several times the size of any key, and little enough for the browser to send in one go.
-    const int LongestText = 20_000;
-
     [CascadingParameter] public Dashboard Dashboard { get; set; }
     [Parameter] public string ProviderId { get; set; }
     /// <summary>The connection to repair. Without one, this adds a new one.</summary>
@@ -209,7 +193,7 @@ else
         {
             return;
         }
-        if (change.File.Size > LongestText)
+        if (change.File.Size > FieldInput.Longest)
         {
             error = $"{change.File.Name} is too big to be a key.";
             return;

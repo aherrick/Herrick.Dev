@@ -1,55 +1,49 @@
 @page "/connections"
-@inject Clock Clock
 @inject SettingsFile Settings
 
 <PageTitle>Connections · Herrick.Dev</PageTitle>
 
-<div class="head">
-    <h1>Connections</h1>
-    <a class="button primary" href="/connections/add">Add connection</a>
+<h1>Connections</h1>
+<div class="cards">
+    @foreach (var connection in Dashboard.Connections)
+    {
+        var (provider, feeds) = (Dashboard.ProviderOf(connection), Dashboard.FeedsOf(connection).ToList());
+        <a class="card" href="/connections/@connection.Id">
+            <div class="head">
+                <strong><ProviderIcon Provider="provider" />@provider.Name</strong>
+                @if (feeds.Exists(feed => feed.HasProblem))
+                {
+                    <Badge Kind="warning">Needs attention</Badge>
+                }
+                else if (feeds.Exists(feed => feed.IsUnknown))
+                {
+                    <Badge Kind="busy">First sync</Badge>
+                }
+                else
+                {
+                    <Badge Kind="good">Connected</Badge>
+                }
+            </div>
+            <div class="muted">@connection.AccountName</div>
+        </a>
+    }
+    @foreach (var provider in Dashboard.Unconnected)
+    {
+        <a class="card" href="/connections/add/@provider.Id">
+            <div class="head">
+                <strong><ProviderIcon Provider="provider" />@provider.Name</strong>
+                <Badge Kind="off">Not connected</Badge>
+            </div>
+            <div class="muted">@provider.Shows</div>
+        </a>
+    }
 </div>
-
-@if (Dashboard.Connections.Count > 0)
-{
-    <section class="card">
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th scope="col">Provider</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
-                <tbody>
-                    @foreach (var connection in Dashboard.Connections)
-                    {
-                        var feeds = Dashboard.FeedsOf(connection).ToList();
-                        <tr>
-                            <th scope="row"><a href="/connections/@connection.Id">@Dashboard.ProviderOf(connection).Name</a></th>
-                            <td>@connection.AccountName</td>
-                            <td>
-                                @if (feeds.Exists(feed => feed.HasProblem))
-                                {
-                                    <Badge Kind="warning">Needs attention</Badge>
-                                }
-                                else if (feeds.Exists(feed => feed.IsUnknown))
-                                {
-                                    <Badge Kind="busy">First sync</Badge>
-                                }
-                                else
-                                {
-                                    <Badge Kind="good">Up to date</Badge>
-                                }
-                            </td>
-                            <td class="cap">@(feeds.Max(feed => feed.Snapshot?.SucceededAt) is { } at ? Clock.When(at) : "Unknown")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
-}
 
 @if (Dashboard.Disconnected.Count > 0)
 {
     <section class="card">
-        <h2>Disconnected</h2>
-        <p class="muted">Their history is still on this PC.</p>
+        <h2>Kept history</h2>
+        <p class="muted">From accounts you disconnected. It stays on this PC until you clear it.</p>
         <ul>
             @foreach (var connection in Dashboard.Disconnected)
             {

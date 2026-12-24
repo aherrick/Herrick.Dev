@@ -3,11 +3,12 @@
 @implements IDisposable
 @inject DashboardService Dashboards
 @inject SyncService Sync
+@inject NavigationManager Navigation
 
 <header>
     <a class="brand" href="/"><img src="@Assets["favicon.svg"]" alt="" width="24" height="24" />Herrick.Dev</a>
     @* The first screen has one thing to do, so there's nowhere else to go yet. *@
-    @if (dashboard is { IsNew: false })
+    @if (dashboard is { IsNew: false } || Navigation.Uri != Navigation.BaseUri)
     {
         <nav>
             <NavLink href="/" Match="NavLinkMatch.All">Home</NavLink>

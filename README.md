@@ -32,7 +32,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 }
 ```
 
-- Fill in a part to connect that account, and empty it to disconnect. **Add connection** and **Disconnect** in the dashboard do the same to this file.
+- Fill in a part to connect that account, and empty it to disconnect. Connecting and disconnecting in the dashboard changes this file for you.
 - Apple's `PrivateKey` is the text of the `.p8` file on one line, with a space or `\n` for each line break.
 - A `ServiceAccountKey` is Google's JSON file, pasted in as it is.
 - A new `Port` counts after a restart.
@@ -41,7 +41,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 
 ## Connections
 
-Connect only what you use. Before you enter anything, the dashboard lists the access each feature needs, any charges to expect and a link to the provider's setup page.
+Connect only what you use. The **Connections** tab shows every provider, connected or not. Open one to connect it, or to choose which of its repositories, apps or subscriptions to show. Before you enter anything, it lists the access each feature needs, any charges to expect and a link to the provider's setup page.
 
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
@@ -86,8 +86,8 @@ dotnet test --project Herrick.Dev.Tests    # offline, with made-up accounts
 
 Exit an installed copy first, as only one can use the port.
 
-To add a provider, write one class in `Herrick.Dev/Providers`, like `GitHub.cs`, then register it in `Server.cs`.
+To add a provider, write one class in `Herrick.Dev/Providers`, like `GitHub.cs`, register it in `Server.cs` and add its logo to `wwwroot/icons.svg`.
 
 To release, push to `main`, then run the **Release** workflow in the Actions tab. It publishes the installers to a GitHub release, where installed copies find their update.
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE). The providers' logos belong to their owners.

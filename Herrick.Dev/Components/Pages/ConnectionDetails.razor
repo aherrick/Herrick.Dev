@@ -1,6 +1,7 @@
 @page "/connections/{Id:int}"
 @inject ConnectionService Connections
 @inject DashboardService Dashboards
+@inject SettingsFile Settings
 @inject NavigationManager Navigation
 @inject Clock Clock
 
@@ -11,13 +12,16 @@
 
 <PageTitle>@provider.Name · Herrick.Dev</PageTitle>
 
-<h1>@provider.Name</h1>
-<p class="muted">@connection.AccountName</p>
+<h1><ProviderIcon Provider="provider" />@provider.Name</h1>
+<p class="muted">@connection.AccountName · @provider.Shows</p>
 <div class="buttons">
     @if (connection.DisconnectedAt is null)
     {
         <SyncButton Wanted="(candidate, _) => candidate.Id == Id" />
-        <a class="button" href="/connections/@Id/reconnect">@provider.Replace</a>
+        @if (!Array.TrueForAll(provider.Fields, field => field.IsSetting))
+        {
+            <a class="button" href="/connections/@Id/reconnect">@provider.Replace</a>
+        }
         @if (provider.ManageUrl is not null)
         {
             <Anchor Href="@provider.ManageUrl" Class="button">Open account page</Anchor>
@@ -81,23 +85,41 @@ else
         </div>
     </section>
 
-    @if (provider.Choices is not null)
+    @if (canChoose)
     {
         <section class="card">
-            <h2>Tracking</h2>
-            @if (choices is null)
+            <h2 class="cap">@provider.Choices</h2>
+            @if (choices is not null)
             {
-                <p>@(connection.Tracked.Count == 0 ? $"All {provider.Choices}" : $"{connection.Tracked.Count} of your {provider.Choices}")</p>
-                <button type="button" disabled="@isBusy" @onclick="ListChoices">@(isBusy ? "Checking…" : "Change")</button>
+                <ChoiceList Name="@provider.Choices" Choices="choices" @bind-Tracked="tracked" />
+                <button type="button" class="primary" disabled="@(isBusy || isSaved || tracked is null)" @onclick="Track">
+                    @(isBusy ? "Checking…" : isSaved ? "Saved" : "Save")
+                </button>
+            }
+            else if (isBusy || !hasAsked)
+            {
+                <p class="muted">Checking…</p>
             }
             else
             {
-                <ChoiceList Name="@provider.Choices" Choices="choices" @bind-Tracked="tracked" />
-                <div class="buttons">
-                    <button type="button" class="primary" disabled="@isBusy" @onclick="Track">@(isBusy ? "Checking…" : "Save")</button>
-                    <button type="button" @onclick="() => choices = null">Cancel</button>
-                </div>
+                <button type="button" @onclick="ListChoices">Try again</button>
             }
+        </section>
+    }
+
+    @if (values.Count > 0)
+    {
+        <section class="card">
+            <h2>Settings</h2>
+            <form @onsubmit="Change">
+                <fieldset disabled="@(!RendererInfo.IsInteractive)">
+                    @foreach (var field in provider.Fields.Where(field => field.IsSetting))
+                    {
+                        <FieldInput Field="field" @bind-Value="values[field.Key]" IsRequired="!field.IsOptional" />
+                    }
+                    <button class="primary" disabled="@isBusy">@(isBusy ? "Checking…" : "Save")</button>
+                </fieldset>
+            </form>
         </section>
     }
 
@@ -209,11 +231,19 @@ else
     Provider provider;
     History history;
     List<Resource> resources = [];
+    Dictionary<string, string> values = [];
     List<Choice> choices;
     List<string> tracked;
     decimal lowBalance;
     string error;
     bool isBusy;
+    bool hasAsked;
+
+    // A rejected key isn't used again before it's replaced.
+    bool canChoose => provider?.Choices is not null && connection.DisconnectedAt is null
+        && !connection.Snapshots.Exists(snapshot => snapshot.Problem == Problem.SignIn);
+
+    bool isSaved => tracked is not null && connection.Tracked.ToHashSet().SetEquals(tracked);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -230,8 +260,20 @@ else
         {
             // Only the first time, so that a sync can't undo what's being typed.
             lowBalance = connection.LowBalance;
+            ReadSettings();
         }
         history = await Dashboards.LoadHistory(Id);
+    }
+
+    // Not any sooner, as the page is drawn once before it's connected to the browser. That would ask the provider twice.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (canChoose && !hasAsked && !isBusy)
+        {
+            hasAsked = true;
+            await ListChoices();
+            StateHasChanged();
+        }
     }
 
     string Next(Feed feed) => feed.Snapshot is null ? "Now"
@@ -242,8 +284,23 @@ else
 
     Task ListChoices() => Try(async () =>
     {
-        choices = await Connections.Choices(connection, default);
+        choices = await Connections.Choices(Id, default);
         tracked = connection.Tracked;
+    });
+
+    Task Track() => Try(() => Connections.Track(Id, tracked, default));
+
+    // What can change without a new key.
+    void ReadSettings()
+    {
+        var saved = Settings.Read(provider);
+        values = provider.Fields.Where(field => field.IsSetting).ToDictionary(field => field.Key, field => saved.GetValueOrDefault(field.Key, ""));
+    }
+
+    Task Change() => Try(async () =>
+    {
+        await Connections.Change(connection, values, default);
+        ReadSettings();
     });
 
     async Task Try(Func<Task> action)
@@ -258,13 +315,6 @@ else
             error = e.Message;
         }
         isBusy = false;
-    }
-
-    async Task Track()
-    {
-        isBusy = true;
-        await Connections.Track(Id, tracked, default);
-        (isBusy, choices) = (false, null);
     }
 
     async Task Clear()

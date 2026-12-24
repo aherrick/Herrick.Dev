@@ -28,6 +28,7 @@ code { overflow-wrap: anywhere; }
 .muted { color: var(--ink-2); }
 .small { font-size: 12px; }
 .aside { margin-left: 6px; }
+.logo { width: 1.4em; height: 1.4em; margin-right: .6em; vertical-align: -.35em; fill: currentColor; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }
@@ -45,10 +46,9 @@ nav a.active { color: var(--ink); font-weight: 600; }
 
 .card { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 12px; }
 .card > :last-child, .card fieldset > :last-child { margin-bottom: 0; }
-.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin: 12px 0; }
 .cards .card { margin: 0; text-decoration: none; }
 .cards .card:hover { border-color: var(--axis); }
-.cards strong, .cards span { display: block; }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
 .head h1, .head h2 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
@@ -75,8 +75,8 @@ textarea { display: block; resize: vertical; }
 form p { margin-top: 4px; }
 .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); align-items: end; }
 .fields input, .fields select { max-width: none; }
-.fields .buttons, .alerts .buttons { margin: 0; }
-.choices { max-height: 320px; overflow-y: auto; margin-bottom: 12px; }
+.fields .buttons { margin: 0; }
+.choices { max-height: 320px; overflow-y: auto; margin: 0 -4px 12px; padding: 0 4px; }
 .choices label { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 0; padding: 4px 0; }
 .choices input { width: auto; margin: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

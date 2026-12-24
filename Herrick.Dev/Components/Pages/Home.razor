@@ -9,7 +9,7 @@
     <div class="welcome">
         <h1>See what's live, what it costs and what needs you</h1>
         <p class="muted">Connect the accounts you use. Everything you add stays on this PC.</p>
-        <a class="button primary" href="/connections/add">Add connection</a>
+        <a class="button primary" href="/connections">Add connection</a>
         <p class="muted small">Or put your keys in <code>@Settings.Path</code>. They're picked up within seconds.</p>
     </div>
 }
@@ -206,53 +206,21 @@ else
             }
         </Panel>
     }
-
-    @if (empty.Count > 0)
-    {
-        <section class="card">
-            <div class="head"><h2>Not connected yet</h2></div>
-            <ul class="alerts">
-                @foreach (var (section, shows) in empty)
-                {
-                    <li>
-                        <span><strong>@section</strong><br /><span class="muted">@shows</span></span>
-                        <span class="buttons">
-                            @foreach (var provider in Dashboard.Unconnected.Where(provider => Array.Exists(provider.Sources, source => source.Section == section)))
-                            {
-                                <a class="button" href="/connections/add/@provider.Id">Connect @provider.Name</a>
-                            }
-                        </span>
-                    </li>
-                }
-            </ul>
-        </section>
-    }
 }
 
 @code {
     const int Soon = 90;
 
-    static readonly (Section Section, string Shows)[] Areas =
-    [
-        (Section.Apps, "What's live in the app stores, and what's in review."),
-        (Section.Websites, "Whether your sites are up, and when their certificates expire."),
-        (Section.Spending, "What you've spent this month, and what's left of prepaid balances."),
-        (Section.GitHub, "The last push and latest build of your repositories."),
-        (Section.Renewals, "When signing certificates, profiles and domains run out.")
-    ];
-
     [CascadingParameter] public Dashboard Dashboard { get; set; }
 
     List<RenewalLine> soon = [];
     List<RenewalLine> later = [];
-    List<(Section Section, string Shows)> empty = [];
 
     protected override void OnParametersSet()
     {
         var limit = Clock.Today.AddDays(Soon);
         soon = Dashboard.Renewals.FindAll(line => line.Date <= limit);
         later = Dashboard.Renewals.FindAll(line => line.Date > limit);
-        empty = [.. Areas.Where(area => !Has(area.Section))];
     }
 
     // What's added by hand fills an area, too.

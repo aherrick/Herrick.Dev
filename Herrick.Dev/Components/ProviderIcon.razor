@@ -1,0 +1,6 @@
+@* A provider's logo. Its name is always beside it, so a screen reader can skip this. *@
+<svg class="logo" aria-hidden="true"><use href="@($"{Assets["icons.svg"]}#{Provider.Id}")" /></svg>
+
+@code {
+    [Parameter, EditorRequired] public Provider Provider { get; set; }
+}

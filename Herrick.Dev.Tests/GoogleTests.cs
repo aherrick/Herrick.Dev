@@ -174,10 +174,10 @@ public sealed class GoogleTests : IAsyncDisposable
                                             {"f":[{"v":"2026-11-30"},{"v":"Example"},{"v":"USD"},{"v":"9"}]}]}
                 """);
         });
-        var connections = app.Get<ConnectionService>();
         // As BigQuery writes it, with a colon.
-        var access = Access(Table.Replace("example-project.", "example-project:"));
-        await connections.Reconnect(id, await connections.Verify(app.Provider("googlecloud"), access, default), access, default);
+        var table = Table.Replace("example-project.", "example-project:");
+        await app.Get<ConnectionService>().Change((await app.Dashboard()).Find(id), new() { ["BillingTable"] = table }, default);
+        Assert.Equal(Access().Secrets, app.Get<SettingsFile>().Read(app.Provider("googlecloud")).Where(value => value.Key != "BillingTable"));
         var dashboard = await app.Dashboard();
         Assert.Equal("$1.25", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);

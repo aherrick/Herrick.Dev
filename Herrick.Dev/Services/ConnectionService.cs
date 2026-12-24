@@ -179,6 +179,19 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
         await sync.Sync((connection, source) => connection.Id == id && sync.IsDue(connection, source), ct);
     }
 
+    /// <summary>Changes what doesn't depend on the key, such as the list of sites, then syncs the account.</summary>
+    public async Task Change(Connection connection, Dictionary<string, string> changes, CancellationToken ct)
+    {
+        var provider = ProviderOf(connection);
+        var values = settings.Read(provider);
+        foreach (var (key, value) in changes)
+        {
+            values[key] = value;
+        }
+        var access = Access.From(provider, values);
+        await Reconnect(connection.Id, await Verify(provider, access, ct), access, ct);
+    }
+
     /// <summary>Confirms whose key or sign-in it is. Whatever goes wrong comes out worded for the user.</summary>
     public async Task<Account> Verify(Provider provider, Access access, CancellationToken ct)
     {
@@ -193,13 +206,16 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
     }
 
     /// <summary>Lists what a connection can track.</summary>
-    public async Task<List<Choice>> Choices(Connection connection, CancellationToken ct)
+    public async Task<List<Choice>> Choices(int id, CancellationToken ct)
     {
-        using var turn = await sync.Lock(connection.Id, ct);
+        using var turn = await sync.Lock(id, ct);
+        await using var db = await databases.CreateDbContextAsync(ct);
+        var connection = await db.Connections.SingleAsync(c => c.Id == id, ct);
         var provider = ProviderOf(connection);
         var access = sync.Open(provider, connection);
         var account = await Verify(provider, access, ct);
-        await Update(connection.Id, saved => saved.RefreshToken = access.RefreshToken, ct);
+        connection.RefreshToken = access.RefreshToken;
+        await db.SaveChangesAsync(ct);
         return account.Choices;
     }
 

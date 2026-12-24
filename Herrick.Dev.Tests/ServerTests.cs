@@ -35,9 +35,6 @@ public sealed partial class ServerTests : IAsyncLifetime
 
     async Task<string[]> LinksOn(string page) => [.. Links().Matches(await http.GetStringAsync(app.Url + page)).Select(link => link.Groups[1].Value)];
 
-    async Task<IEnumerable<string>> OfferedOn(string page) =>
-        (await LinksOn(page)).Where(link => link.StartsWith("/connections/add/")).Select(link => link.Split('/')[^1]);
-
     [Fact]
     public void ItOnlyListensOnThisPc()
     {
@@ -69,18 +66,26 @@ public sealed partial class ServerTests : IAsyncLifetime
     public async Task TheFirstScreenHasOneThingToDo()
     {
         // The name leads back here, and the last one is part of an error message that's hidden until it's needed.
-        Assert.Equal(["/", "/connections/add", "."], await LinksOn("/"));
+        Assert.Equal(["/", "/connections", "."], await LinksOn("/"));
         Assert.DoesNotContain("<button", await http.GetStringAsync(app.Url));
     }
 
     [Fact]
-    public async Task EmptyAreasAskForTheAccountsThatFillThem()
+    public async Task ConnectionsListsWhatIsConnectedThenWhatIsNot()
     {
-        // It fills Spending, so nothing more is asked for there.
-        await ConnectX();
-        Assert.Equal(["apple", "googleplay", "websites", "github", "apple", "websites"], await OfferedOn("/"));
-        // What's connected can't be added again.
-        Assert.Equal(["azure", "github", "apple", "googleplay", "googlecloud", "brightdata", "websites"], await OfferedOn("/connections/add"));
+        var id = await ConnectX();
+        string[] others = ["azure", "github", "apple", "googleplay", "googlecloud", "brightdata", "websites"];
+        Assert.Equal([$"/connections/{id}", .. others.Select(provider => $"/connections/add/{provider}")],
+            (await LinksOn("/connections")).Where(link => link.StartsWith("/connections/")));
+        // It's the only page that does.
+        Assert.DoesNotContain(await LinksOn("/"), link => link.StartsWith("/connections/"));
+    }
+
+    [Fact]
+    public async Task EveryProviderHasALogo()
+    {
+        var logos = await http.GetStringAsync($"{app.Url}/icons.svg");
+        Assert.All(app.Get<IEnumerable<Provider>>(), provider => Assert.Contains($"<symbol id=\"{provider.Id}\"", logos));
     }
 
     [Fact]
@@ -92,7 +97,7 @@ public sealed partial class ServerTests : IAsyncLifetime
             db.ManualEntries.Add(new() { Name = "Membership", Amount = 99, Date = new(2027, 2, 1), Repeats = Repeats.Yearly });
             await db.SaveChangesAsync();
         }
-        string[] pages = ["/", "/connections", "/connections/add", $"/connections/{id}", $"/connections/{id}/reconnect", "/expenses",
+        string[] pages = ["/", "/connections", $"/connections/{id}", $"/connections/{id}/reconnect", "/expenses",
             .. app.Get<IEnumerable<Provider>>().Where(provider => provider.Id != "x").Select(provider => $"/connections/add/{provider.Id}")];
         foreach (var page in pages)
         {

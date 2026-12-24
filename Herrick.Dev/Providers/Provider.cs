@@ -90,6 +90,9 @@ public sealed record Field(string Key, string Label, string Help = null)
     public bool IsList { get; init; }
 
     public bool IsOptional { get; init; }
+
+    /// <summary>Can change while the key stays the same.</summary>
+    public bool IsSetting => !IsSecret && (IsList || IsOptional);
 }
 
 /// <summary>A subscription, app or repository the user can choose to track.</summary>

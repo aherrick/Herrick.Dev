@@ -1,10 +1,14 @@
 @* Which subscriptions, apps or repositories to show. *@
-<p class="muted">Choose the @Name to show. With none chosen you'll see them all, including any you add later.</p>
+<p class="muted">Choose the @Name to show.</p>
 <div class="choices">
+    <label>
+        <input type="checkbox" checked="@(Tracked is [])" @onchange="change => TrackedChanged.InvokeAsync((bool)change.Value ? [] : null)" />
+        <strong>All of them, including any you add later</strong>
+    </label>
     @foreach (var choice in Choices)
     {
         <label>
-            <input type="checkbox" checked="@Tracked.Contains(choice.Id)" @onchange="change => Toggle(choice.Id, (bool)change.Value)" />
+            <input type="checkbox" checked="@IsOn(choice)" @onchange="change => Toggle(choice, (bool)change.Value)" />
             @choice.Name
         </label>
     }
@@ -13,8 +17,15 @@
 @code {
     [Parameter, EditorRequired] public string Name { get; set; }
     [Parameter, EditorRequired] public List<Choice> Choices { get; set; }
+    /// <summary>The IDs of those to show. Empty means all of them, and null that none is chosen yet, which can't be saved.</summary>
     [Parameter, EditorRequired] public List<string> Tracked { get; set; }
     [Parameter] public EventCallback<List<string>> TrackedChanged { get; set; }
 
-    Task Toggle(string id, bool isOn) => TrackedChanged.InvokeAsync(isOn ? [.. Tracked, id] : [.. Tracked.Where(tracked => tracked != id)]);
+    bool IsOn(Choice choice) => Tracked is [] || Tracked?.Contains(choice.Id) == true;
+
+    Task Toggle(Choice changed, bool isOn)
+    {
+        List<string> chosen = [.. Choices.Where(choice => choice == changed ? isOn : IsOn(choice)).Select(choice => choice.Id)];
+        return TrackedChanged.InvokeAsync(chosen.Count == 0 ? null : chosen.Count == Choices.Count ? [] : chosen);
+    }
 }
