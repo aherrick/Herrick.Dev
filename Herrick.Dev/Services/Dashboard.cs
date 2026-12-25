@@ -300,16 +300,20 @@ public sealed class Dashboard
         foreach (var feed in failing.Where(feed => feed.Snapshot.Problem is Problem.Permission or Problem.Consent or Problem.Setup
             || (feed.IsUnknown && feed.Snapshot.Problem == Problem.Temporary)))
         {
+            var key = $"{provider.Name} {feed.Source.Name}";
+            if (feed.Snapshot.Problem == Problem.Consent)
+            {
+                yield return new(false, feed.Snapshot.Error, $"{rest}You get a code to enter on {provider.Name}'s page, just once.",
+                    $"Allow it on {provider.Name}", $"{page}/reconnect") { Key = key };
+                continue;
+            }
             var title = feed.IsUnknown
                 ? $"{provider.Name} {feed.Source.Name} {Have([feed])} never synced."
                 : $"{provider.Name} {feed.Source.Name} last updated {clock.When(feed.Snapshot.SucceededAt.Value)}.";
-            var (detail, action, url) = feed.Snapshot.Problem switch
-            {
-                Problem.Permission => ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions", page),
-                Problem.Consent => (rest + feed.Snapshot.Error, provider.Replace, $"{page}/reconnect"),
-                _ => (rest + feed.Snapshot.Error, "Check connection", page)
-            };
-            yield return new(false, title, detail, action, url) { Key = $"{provider.Name} {feed.Source.Name}" };
+            var (detail, action) = feed.Snapshot.Problem == Problem.Permission
+                ? ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions")
+                : (rest + feed.Snapshot.Error, "Check connection");
+            yield return new(false, title, detail, action, page) { Key = key };
         }
 
         // A first failure is retried within a minute, so only one that lasts is worth mentioning.

@@ -85,7 +85,22 @@ public sealed record Build(BuildResult Result, string Conclusion = null, string 
     DateTimeOffset? At = null, string Url = null);
 
 /// <summary>Something running in a cloud account.</summary>
-public sealed record Resource(string Name, string Type, string Group, string Location, string Url);
+public sealed record Resource(string Name, string Type, string Group, string Location, string Url)
+{
+    /// <summary>The provider's own ID, which <see cref="Cost.Resource"/> refers to.</summary>
+    public string Id { get; init; }
+
+    /// <summary>Null when the provider doesn't keep track of it.</summary>
+    public Usage Usage { get; init; }
+
+    /// <summary>What speaks for taking a look at it, such as that nobody uses it.</summary>
+    public List<string> Concerns { get; init; } = [];
+}
+
+/// <param name="Last">The last day it was used, or null when that's longer ago than the provider remembers.</param>
+/// <param name="Count">How often in the last 30 days.</param>
+/// <param name="Of">What's counted, such as "requests".</param>
+public sealed record Usage(DateOnly? Last, long Count, string Of);
 
 public enum RenewalKind
 {
@@ -98,7 +113,8 @@ public enum RenewalKind
 /// <param name="Registrar">Who a domain is registered with.</param>
 public sealed record Renewal(string Name, RenewalKind Kind, DateTimeOffset Expires, string Url, string Registrar = null);
 
-public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency)
+/// <param name="Resource">The ID of what it's for, or null when that isn't a <see cref="Data.Resource"/>.</param>
+public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency, string Resource = null)
 {
     /// <summary>"shop (Azure App Service)", from a path that ends in shop. What isn't for anything in particular has no path.</summary>
     public static string For(string path, string service) =>

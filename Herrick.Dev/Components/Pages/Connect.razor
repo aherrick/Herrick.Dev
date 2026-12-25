@@ -185,6 +185,16 @@ else
         }
     }
 
+    // Whoever comes here to allow something has said yes to it already.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && connection is not null && lacksConsent)
+        {
+            await Submit();
+            StateHasChanged();
+        }
+    }
+
     // A key that's in the settings file already doesn't have to be entered again.
     bool IsRequired(Field field) => !field.IsOptional && !(field.IsSecret && saved.ContainsKey(field.Key));
 

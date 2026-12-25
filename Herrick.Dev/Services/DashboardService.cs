@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Herrick.Dev.Services;
 
-/// <summary>What a resource group, project or product cost this month and last.</summary>
-public sealed record ItemCost(string Item, Money ThisMonth, Money LastMonth);
+/// <summary>What a resource, project or product cost this month and last.</summary>
+/// <param name="Resource">The ID of the resource, where the provider names one.</param>
+public sealed record ItemCost(string Item, string Resource, Money ThisMonth, Money LastMonth);
 
 /// <summary>What was recorded for one account over time, newest first.</summary>
 public sealed record History(List<ItemCost> Costs, List<BalanceReading> Balances, List<ReleaseChange> Releases);
@@ -38,8 +39,8 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
         var (thisMonth, lastMonth) = (clock.MonthStart, clock.MonthStart.AddMonths(-1));
         var costs = await db.DailyCosts.AsNoTracking().Where(c => c.ConnectionId == connectionId && c.Date >= lastMonth).ToListAsync();
         return new(
-            [.. costs.GroupBy(cost => (cost.Item, cost.Currency))
-                .Select(group => new ItemCost(group.Key.Item,
+            [.. costs.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
+                .Select(group => new ItemCost(group.Key.Item, group.Key.Resource,
                     new(group.Where(cost => cost.Date >= thisMonth).Sum(cost => cost.Amount), group.Key.Currency),
                     new(group.Where(cost => cost.Date < thisMonth).Sum(cost => cost.Amount), group.Key.Currency)))
                 .OrderByDescending(item => item.ThisMonth.Amount).ThenByDescending(item => item.LastMonth.Amount)],

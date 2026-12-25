@@ -167,6 +167,7 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
                 ConnectionId = connection.Id,
                 Date = cost.Date,
                 Item = cost.Item,
+                Resource = cost.Resource,
                 Amount = cost.Amount,
                 Currency = cost.Currency
             }));

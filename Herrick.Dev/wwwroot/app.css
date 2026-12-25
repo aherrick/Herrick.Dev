@@ -54,6 +54,7 @@ nav a.active { color: var(--ink); font-weight: 600; }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
 .head h1, .head h2 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
+.head select { width: auto; }
 .freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
 .banner { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--critical); }
 
@@ -105,11 +106,17 @@ tbody th { font-weight: 500; }
 td.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
 .figures { width: auto; min-width: min(420px, 100%); }
-.figures th:not(:first-child), .figures td:last-child { text-align: right; padding-left: 24px; }
+.figures th:not(:first-child), .figures td:not(:first-child), .amount { text-align: right; padding-left: 24px; }
 /* What makes up the amount above it. */
 .part > td { padding-top: 0; color: var(--ink-2); }
 .part > td:first-child { padding-left: 16px; white-space: normal; overflow-wrap: anywhere; }
 tr:has(+ .part) > * { border-bottom: 0; }
+.resources tbody th { min-width: 150px; white-space: normal; overflow-wrap: anywhere; }
+.resources .within > :first-child { padding-left: 20px; }
+.fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
+.fold:hover { background: none; text-decoration: underline; }
+.fold::before { content: "▸"; display: inline-block; width: 20px; }
+.fold[aria-expanded="true"]::before { content: "▾"; }
 .builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 td:has(> .builds) { width: 100%; }
 .cap::first-letter, .cap > .state > :last-child::first-letter { text-transform: uppercase; }

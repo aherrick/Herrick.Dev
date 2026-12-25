@@ -1,10 +1,14 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Tests;
 
-public sealed class AzureTests : IAsyncDisposable
+public sealed partial class AzureTests : IAsyncDisposable
 {
     const string Expired = "ERROR: AADSTS700082: The refresh token has expired due to inactivity.\r\nTrace ID: 1\r\naz logout\r\naz login\r\n";
     const string Costs = """
@@ -32,12 +36,38 @@ public sealed class AzureTests : IAsyncDisposable
         app.Providers.Answer("sub-1/more", """
             {"value":[{"id":"/subscriptions/sub-1/resourceGroups/data/providers/Microsoft.Sql/servers/main","name":"main","type":"Microsoft.Sql/servers","location":"eastus"}]}
             """);
+        app.Providers.Answer("smartDetectorAlertRules", """{"value":[]}""");
+        app.Providers.Answer("Microsoft.Advisor/recommendations", """{"value":[]}""");
+        Used("Requests", ("2026-12-14", 20));
         app.Providers.Answer("CostManagement/query", Costs);
     }
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
     Task<int> Connect() => app.Connect("azure", new());
+
+    // What Azure counted on these days. It gives a month at a time, and refuses a name the resource doesn't have.
+    void Used(string metric, params (string Date, int Count)[] days) => app.Providers.Answer("/metrics?", (request, _) =>
+    {
+        var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+        if (query["metricnames"] != metric)
+        {
+            return FakeProviders.Json("""{"code":"BadRequest","message":"Failed to find metric configuration"}""", HttpStatusCode.BadRequest);
+        }
+        var span = query["timespan"].ToString().Split('/').Select(DateTimeOffset.Parse).ToArray();
+        Assert.InRange((span[1] - span[0]).TotalDays, 1, 31);
+        return FakeProviders.Json(JsonSerializer.Serialize(new
+        {
+            value = new[] { new { timeseries = new[] { new { data = days.Select(day => (Start: DateTimeOffset.Parse($"{day.Date}T00:00:00Z"), day.Count))
+                .Where(day => day.Start >= span[0] && day.Start < span[1]).Select(day => new { timeStamp = day.Start, total = day.Count }) } } } }
+        }));
+    });
+
+    async Task<Resource> Shop()
+    {
+        await Connect();
+        return (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources.Single(r => r.Name == "shop");
+    }
 
     [Fact]
     public async Task TheAzureClisSignInIsAllItTakes()
@@ -66,14 +96,148 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.Equal("$4.50", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);
         var resources = dashboard.Find(id).Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources;
-        Assert.Equal(["main in data", "shop in web"], resources.Select(resource => $"{resource.Name} in {resource.Group}"));
+        Assert.Equal(["shop in web", "main in data"], resources.Select(resource => $"{resource.Name} in {resource.Group}"));
 
         // Without what costs nothing.
         var line = Assert.Single(dashboard.Spending);
         Assert.Equal(["shop (Azure App Service) $3.75", "Support $0.75"], line.Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
         Assert.Equal($"/connections/{id}", line.Url);
         var costs = (await app.Get<DashboardService>().LoadHistory(id)).Costs;
+        // Azure isn't particular about capitals in its IDs.
+        Assert.Equal(resources[0].Id, costs[0].Resource, ignoreCase: true);
+        Assert.Null(costs[1].Resource);
         Assert.Equal(["shop (Azure App Service) $3.75 $7.50", "Support $0.75 $0.00"], costs.Select(cost => $"{cost.Item} {cost.ThisMonth} {cost.LastMonth}"));
+    }
+
+    [Fact]
+    public async Task ItShowsWhenSomethingWasLastUsed()
+    {
+        Used("Requests", ("2026-12-01", 5), ("2026-12-10", 30), ("2026-12-14", 0));
+        var shop = await Shop();
+        Assert.Equal(new(new(2026, 12, 10), 35, "requests"), shop.Usage);
+        Assert.Empty(shop.Concerns);
+    }
+
+    [Fact]
+    public async Task WhatNobodyUsesIsWorthALook()
+    {
+        Used("Requests", ("2026-10-02", 1), ("2026-10-20", 4));
+        var shop = await Shop();
+        Assert.Equal((new DateOnly(2026, 10, 20), 0), (shop.Usage.Last.Value, shop.Usage.Count));
+        Assert.Equal(["No requests since Oct 20."], shop.Concerns);
+    }
+
+    [Theory]
+    [InlineData("2026-01-01T00:00:00Z", "No requests in three months.")]
+    // It may still be waiting for its first use.
+    [InlineData("2026-12-01T00:00:00Z", null)]
+    public async Task WhatWasNeverUsedIsWorthALookUnlessItIsNew(string created, string expected)
+    {
+        Used("Requests");
+        app.Providers.Answer("sub-1/resources", $$"""
+            {"value":[{"id":"/subscriptions/sub-1/resourceGroups/web/providers/Microsoft.Web/sites/shop","name":"shop","type":"Microsoft.Web/sites","location":"eastus","createdTime":"{{created}}"}]}
+            """);
+        var shop = await Shop();
+        Assert.Null(shop.Usage.Last);
+        Assert.Equal(expected, shop.Concerns.SingleOrDefault());
+    }
+
+    [Theory]
+    // Azure's own five-minute pings, and a visitor now and then.
+    [InlineData(288, true)]
+    [InlineData(296, true)]
+    [InlineData(350, false)]
+    // An app that isn't kept awake gets none, so all of these are real.
+    [InlineData(120, false)]
+    public async Task AnAppThatOnlyAzureAsksForIsHardlyUsed(int aDay, bool expected)
+    {
+        Used("Requests", [.. Enumerable.Range(0, 30).Select(day => ($"{new DateOnly(2026, 11, 15).AddDays(day):yyyy-MM-dd}", day == 20 ? 5000 : aDay))]);
+        var shop = await Shop();
+        Assert.Equal(expected ? ["Hardly used. Nearly all of its requests are Azure's own, to keep it awake."] : [], shop.Concerns);
+    }
+
+    [Fact]
+    public async Task AFunctionAppThatCountsExecutionsIsAskedForThose()
+    {
+        Used("OnDemandFunctionExecutionCount", ("2026-12-13", 3));
+        Assert.Equal(new(new(2026, 12, 13), 3, "requests"), (await Shop()).Usage);
+    }
+
+    [Fact]
+    public async Task WhatIsOutOfDateOrLeftBehindIsWorthALook()
+    {
+        app.Providers.Answer("sub-1/resources", """
+            {"value":[{"id":"/subscriptions/sub-1/resourceGroups/web/providers/Microsoft.Web/sites/shop","name":"shop","type":"Microsoft.Web/sites","location":"eastus"},
+                      {"id":"/subscriptions/sub-1/resourceGroups/web/providers/microsoft.insights/components/shop","name":"shop insights","type":"microsoft.insights/components","location":"eastus"},
+                      {"id":"/subscriptions/sub-1/resourceGroups/web/providers/microsoft.alertsmanagement/smartDetectorAlertRules/current","name":"current","type":"microsoft.alertsmanagement/smartDetectorAlertRules","location":"global"},
+                      {"id":"/subscriptions/sub-1/resourceGroups/web/providers/microsoft.alertsmanagement/smartDetectorAlertRules/elsewhere","name":"elsewhere","type":"microsoft.alertsmanagement/smartDetectorAlertRules","location":"global"},
+                      {"id":"/subscriptions/sub-1/resourceGroups/web/providers/microsoft.alertsmanagement/smartDetectorAlertRules/old","name":"old","type":"microsoft.alertsmanagement/smartDetectorAlertRules","location":"global"}]}
+            """);
+        // These two APIs answer in small letters.
+        app.Providers.Answer("smartDetectorAlertRules", """
+            {"value":[{"id":"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.alertsmanagement/smartdetectoralertrules/current","properties":{"scope":["/subscriptions/sub-1/resourcegroups/web/providers/microsoft.insights/components/shop"]}},
+                      {"id":"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.alertsmanagement/smartdetectoralertrules/elsewhere","properties":{"scope":["/subscriptions/sub-9/resourcegroups/web/providers/microsoft.insights/components/shop"]}},
+                      {"id":"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.alertsmanagement/smartdetectoralertrules/old","properties":{"scope":["/subscriptions/sub-1/resourcegroups/web/providers/microsoft.insights/components/blog"]}}]}
+            """);
+        static object Advice(string kind, string problem, string feature = null, string date = null) => new
+        {
+            properties = new
+            {
+                resourceMetadata = new { resourceId = "/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/shop" },
+                shortDescription = new { problem },
+                extendedProperties = kind is null ? null : new { recommendationSubCategory = kind, retirementFeatureName = feature, retirementDate = date }
+            }
+        };
+        app.Providers.Answer("Microsoft.Advisor/recommendations", JsonSerializer.Serialize(new
+        {
+            value = new[]
+            {
+                Advice("ServiceUpgradeAndRetirement", "Migrate", ".NET 8", "2026-11-10"),
+                Advice("ServiceUpgradeAndRetirement", "Prepare", "Something", "2028-09-30"),
+                Advice("ServiceUpgradeAndRetirement", "Use the latest API"),
+                Advice("ZoneResiliency", "Pay for a second zone"),
+                Advice(null, "No details")
+            }
+        }));
+        await Connect();
+        var resources = (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources;
+        Assert.Equal(["shop: Support for .NET 8 ended Nov 10, 2026.|Support for Something ends Sep 30, 2028.|Use the latest API.",
+                "old: Left over. The Application Insights it watched, blog, was deleted."],
+            resources.Where(resource => resource.Concerns.Count > 0).Select(resource => $"{resource.Name}: {string.Join("|", resource.Concerns)}"));
+    }
+
+    [Fact]
+    public async Task ResourcesShowWithoutTheAdvice()
+    {
+        const string NotRegistered = """{"error":{"code":"MissingSubscriptionRegistration","message":"The subscription is not registered."}}""";
+        app.Providers.Answer("smartDetectorAlertRules", NotRegistered, HttpStatusCode.Conflict);
+        app.Providers.Answer("Microsoft.Advisor/recommendations", """{"error":{"code":"AuthorizationFailed","message":"No access."}}""", HttpStatusCode.Forbidden);
+        Assert.Empty((await Shop()).Concerns);
+        Assert.Empty((await app.Dashboard()).Alerts);
+    }
+
+    [GeneratedRegex("<[^>]*>|\\s+")]
+    private static partial Regex Markup();
+
+    [Fact]
+    public async Task ItsPageStartsWithTheGroupsAndWhatTheyCost()
+    {
+        Used("Requests");
+        app.Providers.Answer("sub-1/more", """
+            {"value":[{"id":"/subscriptions/sub-1/resourceGroups/Web/providers/Microsoft.Web/serverFarms/plan","name":"plan","type":"Microsoft.Web/serverFarms","location":"eastus"},
+                      {"id":"/subscriptions/sub-1/resourceGroups/data/providers/Microsoft.Sql/servers/main","name":"main","type":"Microsoft.Sql/servers","location":"eastus"}]}
+            """);
+        var id = await Connect();
+        await app.Start();
+        using var http = new HttpClient();
+        var page = Markup().Replace(WebUtility.HtmlDecode(await http.GetStringAsync($"{app.Url}/connections/{id}")), " ");
+        page = string.Join(' ', page.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("Worth a look", page);
+        Assert.Contains("shop No requests in three months. $3.75", page);
+        Assert.Contains("3 resources By resource group", page);
+        Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", page);
+        // It isn't for any resource, so it has a table of its own.
+        Assert.Contains("Other charges For This month Last month Support $0.75 $0.00", page);
     }
 
     [Fact]
@@ -208,7 +372,7 @@ public sealed class AzureTests : IAsyncDisposable
         var id = await Connect();
         app.Cli.Tenant = "another-tenant";
         app.Cli.Commands.Clear();
-        var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
+        var dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
         await app.Get<ConnectionService>().Choices(dashboard.Find(id), default);
         Assert.Equal(["get-access-token --tenant example-tenant", "show", "get-access-token --tenant example-tenant"],
             app.Cli.Commands.Select(command => command["account ".Length..command.IndexOf(" --output")]));

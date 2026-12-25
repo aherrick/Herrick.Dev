@@ -141,36 +141,18 @@ else
 
 @if (resources.Count > 0)
 {
-    <section class="card">
-        <h2>@resources.Count.ToString("N0") @(resources.Count == 1 ? "resource" : "resources")</h2>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Location</th></tr></thead>
-                <tbody>
-                    @foreach (var resource in resources)
-                    {
-                        <tr>
-                            <th scope="row"><Anchor Href="@resource.Url">@resource.Name</Anchor></th>
-                            <td>@resource.Type</td>
-                            <td>@resource.Group</td>
-                            <td>@resource.Location</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
+    <ResourceList Resources="resources" Costs="history.Costs" />
 }
 
-@if (history.Costs.Count > 0)
+@if (otherCosts.Count > 0)
 {
     <section class="card">
-        <h2>Charges</h2>
+        <h2>@(otherCosts.Count < history.Costs.Count ? "Other charges" : "Charges")</h2>
         <div class="table-wrap">
             <table class="figures">
                 <thead><tr><th scope="col">For</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
                 <tbody>
-                    @foreach (var cost in history.Costs)
+                    @foreach (var cost in otherCosts)
                     {
                         <tr><th scope="row">@cost.Item</th><td>@cost.ThisMonth</td><td>@cost.LastMonth</td></tr>
                     }
@@ -231,6 +213,7 @@ else
     Provider provider;
     History history;
     List<Resource> resources = [];
+    List<ItemCost> otherCosts = [];
     Dictionary<string, string> values = [];
     List<Choice> choices;
     List<string> tracked;
@@ -263,6 +246,9 @@ else
             ReadSettings();
         }
         history = await Dashboards.LoadHistory(Id);
+        // What a resource costs is shown beside it.
+        var listed = resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        otherCosts = history.Costs.FindAll(cost => cost.Resource is null || !listed.Contains(cost.Resource));
     }
 
     // Not any sooner, as the page is drawn once before it's connected to the browser. That would ask the provider twice.

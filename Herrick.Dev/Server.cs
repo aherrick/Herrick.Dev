@@ -61,6 +61,7 @@ public static class Server
         services.AddSingleton<Provider, Websites>();
 
         services.AddSingleton<Clock>();
+        services.AddSingleton(Clones.OnThisPc());
         services.AddSingleton<ConnectionService>();
         services.AddSingleton<DashboardService>();
         services.AddSingleton<News>();

@@ -5,17 +5,36 @@ using Herrick.Dev.Data;
 
 namespace Herrick.Dev.Providers;
 
-/// <summary>Azure resources and costs, read with the Azure CLI's sign-in.</summary>
+/// <summary>Azure resources, how they're used and what they cost, read with the Azure CLI's sign-in.</summary>
 public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 {
     const string Management = "https://management.azure.com";
     const string Quietly = "--output json --only-show-errors";
+    const string Site = "Microsoft.Web/sites";
+
+    // The most Azure gives at once of what it counts, in days. It keeps three times that.
+    const int Month = 30;
+
+    // What tells that something is used, as Azure has no date for that. Of several, a resource has only one.
+    static readonly Dictionary<string, (string Of, string[] Metrics)> Activity = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Microsoft.App/containerApps"] = ("requests", ["Requests"]),
+        ["Microsoft.CognitiveServices/accounts"] = ("calls", ["TotalCalls"]),
+        ["Microsoft.Communication/CommunicationServices"] = ("messages", ["APIRequestSMS"]),
+        ["Microsoft.ContainerRegistry/registries"] = ("pulls or pushes", ["TotalPullCount,TotalPushCount"]),
+        ["Microsoft.EventGrid/systemTopics"] = ("events", ["PublishSuccessCount"]),
+        ["Microsoft.Insights/components"] = ("records", ["requests/count,dependencies/count,exceptions/count,traces/count,pageViews/count"]),
+        ["Microsoft.Sql/servers/databases"] = ("connections", ["connection_successful"]),
+        ["Microsoft.Storage/storageAccounts"] = ("transactions", ["Transactions"]),
+        [Site] = ("requests", ["Requests", "OnDemandFunctionExecutionCount"]),
+        ["Microsoft.Web/staticSites"] = ("visits", ["SiteHits"])
+    };
 
     public override string Id => "azure";
 
     public override string Name => "Azure";
 
-    public override string Shows => "Month-to-date spending by resource, and everything that's running";
+    public override string Shows => "Everything that's running, when it was last used, and month-to-date spending by resource";
 
     public override string SetupUrl => "https://learn.microsoft.com/cli/azure/install-azure-cli-windows";
 
@@ -34,7 +53,7 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 
     public override Source[] Sources =>
     [
-        new("resources", "resources", Section.Resources, TimeSpan.FromHours(1), "the Reader role on each subscription", Resources),
+        new("resources", "resources", Section.Resources, TimeSpan.FromDays(1), "the Reader role on each subscription", Resources),
         // Microsoft asks for cost reports at most once a day, and the figures lag by hours anyway.
         new(Source.Spending, "spending", Section.Spending, TimeSpan.FromDays(1), "the Cost Management Reader role on each subscription", Spending)
     ];
@@ -70,15 +89,121 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
         var resources = new List<Resource>();
         foreach (var subscription in await Tracked(access, ct))
         {
-            await foreach (var resource in List($"/subscriptions/{subscription.Id}/resources?api-version=2021-04-01", access, ct))
+            var path = $"/subscriptions/{subscription.Id}";
+            var found = await List($"{path}/resources?api-version=2021-04-01&$expand=createdTime", access, ct).ToListAsync(ct);
+            var concerns = await Concerns(path, found, access, ct);
+            // Azure tells the use of only one at a time, so a few are asked about at once.
+            foreach (var some in found.Chunk(20))
             {
-                var id = (string)resource["id"];
-                // /subscriptions/{id}/resourceGroups/{group}/providers/...
-                resources.Add(new((string)resource["name"], (string)resource["type"], id.Split('/').ElementAtOrDefault(4),
-                    (string)resource["location"], $"https://portal.azure.com/#@{access.Settings["TenantId"]}/resource{id}"));
+                resources.AddRange(await Task.WhenAll(some.Select(resource => Describe(resource, concerns, access, ct))));
             }
         }
-        return new() { Resources = [.. resources.OrderBy(r => r.Group, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Name)] };
+        return new() { Resources = resources };
+    }
+
+    async Task<Resource> Describe(JsonNode resource, ILookup<string, string> concerns, Access access, CancellationToken ct)
+    {
+        var (id, type) = ((string)resource["id"], (string)resource["type"]);
+        var (usage, usualDay) = Activity.TryGetValue(type, out var activity) ? await Use(id, activity, access, ct) : default;
+        List<string> why = [.. concerns[id]];
+        // What was only just made may still be waiting for its first use.
+        var isNew = (DateTimeOffset?)resource["createdTime"] > time.GetUtcNow().AddDays(-Month);
+        if (usage is { Count: 0 } && !isNew)
+        {
+            why.Add(usage.Last is { } last ? $"No {usage.Of} since {last:MMM d}." : $"No {usage.Of} in three months.");
+        }
+        // Azure asks an app that's kept awake for a page every five minutes, which makes 288 a day.
+        if (type.Equals(Site, StringComparison.OrdinalIgnoreCase) && usualDay is > 280 and < 300)
+        {
+            why.Add("Hardly used. Nearly all of its requests are Azure's own, to keep it awake.");
+        }
+        // /subscriptions/{id}/resourceGroups/{group}/providers/...
+        return new((string)resource["name"], type, id.Split('/').ElementAtOrDefault(4), (string)resource["location"],
+            $"https://portal.azure.com/#@{access.Settings["TenantId"]}/resource{id}")
+        {
+            Id = id,
+            Usage = usage,
+            Concerns = why
+        };
+    }
+
+    async Task<(Usage Usage, long UsualDay)> Use(string id, (string Of, string[] Metrics) activity, Access access, CancellationToken ct)
+    {
+        foreach (var metrics in activity.Metrics)
+        {
+            try
+            {
+                var days = await Days(id, metrics, 0, access, ct);
+                var last = LastUsed(days);
+                for (var back = 1; last is null && back < 3; back++)
+                {
+                    last = LastUsed(await Days(id, metrics, back, access, ct));
+                }
+                return (new(last, days.Sum(day => day.Count), activity.Of), days.Select(day => day.Count).Order().ElementAtOrDefault(days.Count / 2));
+            }
+            // This one counts something else.
+            catch (ProviderException e) when (e.Problem == Problem.Setup)
+            {
+            }
+        }
+        return default;
+    }
+
+    static DateOnly? LastUsed(List<(DateOnly Date, long Count)> days) =>
+        days.Where(day => day.Count > 0).Select(day => (DateOnly?)day.Date).Max();
+
+    // What was counted each day of the last month, or of one further back.
+    async Task<List<(DateOnly Date, long Count)>> Days(string id, string metrics, int back, Access access, CancellationToken ct)
+    {
+        var to = time.GetUtcNow().AddDays(-Month * back);
+        var answer = await api.Get($"{Management}{id}/providers/Microsoft.Insights/metrics?api-version=2023-10-01&interval=P1D"
+            + $"&timespan={to.AddDays(-Month):yyyy-MM-dd}T00:00:00Z/{to.UtcDateTime:yyyy-MM-ddTHH:mm:ss}Z&metricnames={Uri.EscapeDataString(metrics)}"
+            + $"&aggregation={(metrics.EndsWith("/count") ? "Count" : "Total")}", await Token(access, ct), ct);
+        return [.. answer["value"].AsArray().SelectMany(metric => metric["timeseries"].AsArray()).SelectMany(series => series["data"].AsArray())
+            .GroupBy(day => DateOnly.FromDateTime(((DateTimeOffset)day["timeStamp"]).UtcDateTime))
+            .Select(day => (day.Key, (long)day.Sum(count => (double?)(count["total"] ?? count["count"]) ?? 0)))];
+    }
+
+    // What Azure itself knows to speak against a resource, by its ID.
+    async Task<ILookup<string, string>> Concerns(string subscription, List<JsonNode> resources, Access access, CancellationToken ct)
+    {
+        var concerns = new List<(string Id, string Why)>();
+        var ids = resources.Select(resource => (string)resource["id"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Azure adds one of these to every app it keeps records of, and leaves it behind when those are deleted.
+        foreach (var rule in await ListIfAny($"{subscription}/providers/Microsoft.AlertsManagement/smartDetectorAlertRules?api-version=2021-04-01", access, ct))
+        {
+            if ((string)rule["properties"]["scope"].AsArray().FirstOrDefault() is { } watched && !ids.Contains(watched)
+                && watched.StartsWith($"{subscription}/", StringComparison.OrdinalIgnoreCase))
+            {
+                concerns.Add(((string)rule["id"], $"Left over. The Application Insights it watched, {watched.Split('/')[^1]}, was deleted."));
+            }
+        }
+        // Only about what's out of date. Most of Microsoft's other advice is to pay for more, such as a second region.
+        foreach (var advice in await ListIfAny($"{subscription}/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01", access, ct))
+        {
+            var (about, more) = (advice["properties"], advice["properties"]["extendedProperties"]);
+            if ((string)more?["recommendationSubCategory"] == "ServiceUpgradeAndRetirement")
+            {
+                concerns.Add(((string)about["resourceMetadata"]["resourceId"],
+                    DateOnly.TryParse((string)more["retirementDate"], CultureInfo.InvariantCulture, out var end)
+                        ? $"Support for {more["retirementFeatureName"]} {(end < DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime) ? "ended" : "ends")} {end:MMM d, yyyy}."
+                        : $"{about["shortDescription"]["problem"]}."));
+            }
+        }
+        return concerns.ToLookup(concern => concern.Id, concern => concern.Why, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // A subscription that never used a part of Azure answers with an error, not with an empty list.
+    async Task<List<JsonNode>> ListIfAny(string path, Access access, CancellationToken ct)
+    {
+        try
+        {
+            return await List(path, access, ct).ToListAsync(ct);
+        }
+        catch (ProviderException e) when (e.Problem is Problem.Permission or Problem.Setup)
+        {
+            return [];
+        }
     }
 
     // From the start of last month, as Azure revises charges for days after they first appear.
@@ -113,7 +238,8 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
                 // Most of what's running is free, and has a row for every day all the same.
                 costs.AddRange(page["rows"].AsArray().Where(row => (decimal)row[amount] != 0).Select(row => new Cost(
                     DateOnly.ParseExact(row[date].ToString(), "yyyyMMdd", CultureInfo.InvariantCulture),
-                    Cost.For((string)row[resource], (string)row[service]), (decimal)row[amount], (string)row[currency])));
+                    Cost.For((string)row[resource], (string)row[service]), (decimal)row[amount], (string)row[currency],
+                    (string)row[resource] is { Length: > 0 } id ? id : null)));
                 url = (string)page["nextLink"];
             }
         }

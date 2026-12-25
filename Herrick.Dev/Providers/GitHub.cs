@@ -197,7 +197,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         // It hides what a sign-in may not see.
         catch (ProviderException e) when (e.Status == HttpStatusCode.NotFound)
         {
-            throw new ProviderException(Problem.Consent, "GitHub asks for your OK before it shows what you pay.");
+            throw new ProviderException(Problem.Consent, "GitHub needs your OK to show what you pay.");
         }
         return new() { Costs = costs, CostsSince = since };
     }

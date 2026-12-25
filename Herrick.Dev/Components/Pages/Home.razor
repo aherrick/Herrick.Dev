@@ -1,6 +1,7 @@
 @page "/"
 @inject Clock Clock
 @inject SettingsFile Settings
+@inject Clones Clones
 
 <PageTitle>Herrick.Dev</PageTitle>
 
@@ -155,7 +156,7 @@ else
                         <tbody>
                             @foreach (var line in Dashboard.Spending)
                             {
-                                <tr><th scope="row">@line.Name</th><td>@Amounts(line.Amounts)</td></tr>
+                                <tr><th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th><td>@Amounts(line.Amounts)</td></tr>
                                 @foreach (var charge in line.Charges.Take(Largest))
                                 {
                                     <tr class="part"><td>@charge.Item</td><td>@charge.Amount</td></tr>
@@ -187,7 +188,13 @@ else
                             @foreach (var repo in Dashboard.Repos.Select(row => row.Item))
                             {
                                 <tr>
-                                    <th scope="row"><Anchor Href="@repo.Url">@repo.Name</Anchor></th>
+                                    <th scope="row">
+                                        <Anchor Href="@repo.Url">@repo.Name</Anchor>
+                                        @if (clones.GetValueOrDefault(repo.Name) is { } clone)
+                                        {
+                                            <a class="muted small aside" href="@clone">VS Code</a>
+                                        }
+                                    </th>
                                     <td class="cap">@(repo.PushedAt is { } pushed ? Clock.When(pushed) : "–")</td>
                                     <td class="wrap">
                                         <div class="builds">
@@ -236,9 +243,11 @@ else
 
     List<RenewalLine> soon = [];
     List<RenewalLine> later = [];
+    Dictionary<string, string> clones = [];
 
     protected override void OnParametersSet()
     {
+        clones = Clones.Links();
         var limit = Clock.Today.AddDays(Soon);
         soon = Dashboard.Renewals.FindAll(line => line.Date <= limit);
         later = Dashboard.Renewals.FindAll(line => line.Date > limit);

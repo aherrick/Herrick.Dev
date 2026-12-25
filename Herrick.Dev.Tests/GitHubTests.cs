@@ -228,8 +228,8 @@ public sealed class GitHubTests : IAsyncDisposable
         var dashboard = await Connect();
         var id = dashboard.Connections[0].Id;
         var alert = Assert.Single(dashboard.Alerts);
-        Assert.Equal(("GitHub spending has never synced.", "Builds are current. GitHub asks for your OK before it shows what you pay."), (alert.Title, alert.Detail));
-        Assert.Equal(("Reconnect GitHub", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
+        Assert.Equal(("GitHub needs your OK to show what you pay.", "Builds are current. You get a code to enter on GitHub's page, just once."), (alert.Title, alert.Detail));
+        Assert.Equal(("Allow it on GitHub", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
         Assert.Null(dashboard.Total);
 
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");

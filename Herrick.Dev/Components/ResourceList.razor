@@ -1,0 +1,157 @@
+@* What's running in an account: what's worth a look, then everything, with when it was used and what it costs. *@
+@inject Clock Clock
+
+@if (doubtful.Count > 0)
+{
+    <section class="card">
+        <h2>Worth a look</h2>
+        <p class="muted">What nobody uses, what was left behind and what's out of date. Open one to change or delete it, as Herrick.Dev only reads.</p>
+        <div class="table-wrap">
+            <table class="resources">
+                <thead><tr><th scope="col">Name</th><th scope="col">Why</th><th scope="col" class="amount">This month</th></tr></thead>
+                <tbody>
+                    @foreach (var line in doubtful)
+                    {
+                        <tr>
+                            <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
+                            <td class="wrap">@string.Join(" ", line.Resource.Concerns)</td>
+                            <td class="amount">@Amounts(line.ThisMonth)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+<section class="card">
+    <div class="head">
+        <h2>@Count(lines)</h2>
+        @if (hasGroups)
+        {
+            <select aria-label="Arrange" @bind="order">
+                <option value="@Order.Group">By resource group</option>
+                <option value="@Order.Use">Least recently used first</option>
+                <option value="@Order.Cost">Most expensive first</option>
+            </select>
+        }
+    </div>
+    <div class="table-wrap">
+        <table class="resources">
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    @if (!isGrouped)
+                    {
+                        <th scope="col">Group</th>
+                    }
+                    <th scope="col">Type</th><th scope="col">Last used</th><th scope="col">In 30 days</th><th scope="col" class="amount">This month</th><th scope="col" class="amount">Last month</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (isGrouped)
+                {
+                    @foreach (var group in groups)
+                    {
+                        var isOpen = open.Contains(group.Name);
+                        <tr>
+                            <th scope="row"><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(group.Name)">@group.Name</button></th>
+                            <td class="muted">@Count(group.Lines)</td>
+                            <td>@LastUsed(group.Lines)</td>
+                            <td></td>
+                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.ThisMonth)))</td>
+                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.LastMonth)))</td>
+                        </tr>
+                        @if (isOpen)
+                        {
+                            @foreach (var line in group.Lines)
+                            {
+                                @Row(line)
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    @foreach (var line in order == Order.Use ? ByUse(lines) : ByCost(lines))
+                    {
+                        @Row(line)
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    enum Order { Group, Use, Cost }
+
+    sealed record Line(Resource Resource, List<Money> ThisMonth, List<Money> LastMonth);
+
+    [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
+    [Parameter, EditorRequired] public List<ItemCost> Costs { get; set; }
+
+    readonly HashSet<string> open = [];
+    List<Line> lines = [];
+    List<Line> doubtful = [];
+    List<(string Name, List<Line> Lines)> groups = [];
+    Order order;
+
+    // Without groups to speak of, a list is all it takes.
+    bool hasGroups => groups.Count < lines.Count;
+    bool isGrouped => hasGroups && order == Order.Group;
+
+    protected override void OnParametersSet()
+    {
+        var costs = Costs.Where(cost => cost.Resource is not null).ToLookup(cost => cost.Resource, StringComparer.OrdinalIgnoreCase);
+        lines = [.. Resources.Select(resource => (resource, own: resource.Id is null ? [] : costs[resource.Id]))
+            .Select(pair => new Line(pair.resource, Money.Total(pair.own.Select(cost => cost.ThisMonth)), Money.Total(pair.own.Select(cost => cost.LastMonth))))];
+        // What only lies around, such as an alert rule, comes after what's there to be used.
+        doubtful = [.. ByCost(lines.Where(line => line.Resource.Concerns.Count > 0)).OrderBy(line => Sum(line.ThisMonth) == 0 && line.Resource.Usage is null)];
+        groups = [.. lines.GroupBy(line => line.Resource.Group, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (group.Key, ByCost(group)))
+            .OrderByDescending(group => group.Item2.Sum(line => Sum(line.ThisMonth))).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    void Fold(string group)
+    {
+        if (!open.Remove(group))
+        {
+            open.Add(group);
+        }
+    }
+
+    static decimal Sum(List<Money> amounts) => amounts.Sum(money => money.Amount);
+
+    static List<Line> ByCost(IEnumerable<Line> lines) => [.. lines.OrderByDescending(line => Sum(line.ThisMonth))
+        .ThenByDescending(line => Sum(line.LastMonth)).ThenBy(line => line.Resource.Name, StringComparer.OrdinalIgnoreCase)];
+
+    // What was never used comes first, and what nobody keeps track of last.
+    static List<Line> ByUse(IEnumerable<Line> lines) => [.. lines.OrderBy(line => line.Resource.Usage is null)
+        .ThenBy(line => line.Resource.Usage?.Last ?? DateOnly.MinValue).ThenBy(line => line.Resource.Usage?.Count)
+        .ThenByDescending(line => Sum(line.ThisMonth)).ThenBy(line => line.Resource.Name, StringComparer.OrdinalIgnoreCase)];
+
+    static string Count(List<Line> lines) => $"{lines.Count:N0} {(lines.Count == 1 ? "resource" : "resources")}";
+
+    // "Web/sites" for Microsoft.Web/sites. When there's little room, it continues on the next line after a slash.
+    static string Type(Resource resource) => resource.Type[(resource.Type.IndexOf('.') + 1)..].Replace("/", "/\u200B");
+
+    string LastUsed(List<Line> lines) => lines.Max(line => line.Resource.Usage?.Last) is { } last ? Clock.Until(last)
+        : lines.Exists(line => line.Resource.Usage is not null) ? "Not in 90 days" : "–";
+
+    static string Amounts(List<Money> amounts) => Sum(amounts) == 0 ? "–" : string.Join(" + ", amounts);
+
+    RenderFragment Row(Line line) =>
+        @<tr class="@(isGrouped ? "within" : null)">
+            <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
+            @if (!isGrouped)
+            {
+                <td>@line.Resource.Group</td>
+            }
+            <td class="wrap muted">@Type(line.Resource)</td>
+            <td>@LastUsed([line])</td>
+            <td>@(line.Resource.Usage is { Count: > 0 } used ? $"{used.Count:N0} {used.Of}" : "–")</td>
+            <td class="amount">@Amounts(line.ThisMonth)</td>
+            <td class="amount">@Amounts(line.LastMonth)</td>
+        </tr>;
+}

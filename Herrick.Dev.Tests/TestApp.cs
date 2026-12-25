@@ -56,6 +56,8 @@ public sealed class TestApp : IAsyncDisposable
         services.AddSingleton<TimeProvider>(Time);
         services.AddSingleton(Network);
         services.AddSingleton<Cli>(Cli);
+        // Whatever the developer has cloned stays out of it.
+        services.AddSingleton(new Clones(null));
     });
 
     public T Get<T>() => app.Services.GetRequiredService<T>();

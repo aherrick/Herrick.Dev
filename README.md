@@ -46,8 +46,8 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
-| Azure | This month's spending by resource, and everything you have running | The Azure CLI's sign-in |
-| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, and this month's charges | The GitHub CLI's sign-in |
+| Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
+| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google Play | Live versions, reviews and rollouts | A service account key |
 | Google Cloud | This month's spending and your projects | A service account key, and a billing export to BigQuery for the spending |
@@ -62,11 +62,14 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 - Azure shows the directory your current subscription is in. For another one, pick a subscription there with `az account set` before you connect.
 - GitHub shows the account that's active in the GitHub CLI. For another one, use `gh auth switch` before you connect.
 - GitHub shows charges only to a sign-in that asked for them, so you get a code to enter on its page once. The permission is `user`, which covers your profile too, as there's none for billing alone. Everything else works without it.
+- A repository gets a **VS Code** link when you have it cloned in a folder named `code`, `src`, `source`, `repos`, `git`, `dev` or `projects`, on a drive or in your user folder, or in `source\repos` or `Documents\GitHub` there.
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and resources, and daily for billing and expirations. **Refresh** checks one area now, and **Refresh all** every account.
+- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases and balances, and daily for billing, Azure resources and expirations. **Refresh** checks one area now, and **Refresh all** every account.
 - Spending lists what each account's charges are for, up to the eight largest. The account's own page has all of them, beside last month's.
+- Azure doesn't record when something was last used. **Last used** is the last day it counted any requests, connections, pulls or the like, up to 90 days back. Some things, such as an App Service plan, have no such count.
+- **Worth a look**, on Azure's page, lists what had no use in 30 days, apps that get hardly more than the 288 requests a day Azure sends to keep them awake, alert rules left behind by something you deleted, and whatever Microsoft ends its support for.
 - When a check fails, the last good result stays, with its time. Something that never synced is **Unknown**, not $0. A total that leaves something out is **Partial**, and says what's missing.
 - Failed checks are retried, with longer and longer waits. A rejected sign-in or key waits for you, under **Needs attention**.
 - Prepaid credit counts as spent when it's used, not when you buy it.

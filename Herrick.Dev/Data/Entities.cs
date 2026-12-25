@@ -60,7 +60,7 @@ public sealed class Snapshot
     public int Failures { get; set; }
 }
 
-/// <summary>What one resource group, project or product cost on one day.</summary>
+/// <summary>What one resource, project or product cost on one day.</summary>
 public sealed class DailyCost
 {
     public int Id { get; set; }
@@ -70,6 +70,9 @@ public sealed class DailyCost
     public DateOnly Date { get; set; }
 
     public string Item { get; set; }
+
+    /// <summary>The ID of the resource it's for, where the provider names one.</summary>
+    public string Resource { get; set; }
 
     public decimal Amount { get; set; }
 
