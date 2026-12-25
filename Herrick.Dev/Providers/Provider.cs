@@ -15,7 +15,7 @@ public abstract class Provider
     /// <summary>What connecting it adds to the dashboard.</summary>
     public abstract string Shows { get; }
 
-    /// <summary>The page where the user creates the credential.</summary>
+    /// <summary>The page where the user creates the credential, or gets the tool that takes its place.</summary>
     public abstract string SetupUrl { get; }
 
     public abstract string[] Steps { get; }
@@ -25,8 +25,10 @@ public abstract class Provider
 
     public abstract Field[] Fields { get; }
 
-    /// <summary>There's nothing to fill in, as the user signs in instead. That's kept outside this app.</summary>
-    public bool SignsIn => Fields.Length == 0;
+    /// <summary>The provider's own command-line tool, where that keeps the user signed in and there's no key to give.</summary>
+    public virtual Tool Tool => null;
+
+    public bool SignsIn => Tool is not null;
 
     public abstract Source[] Sources { get; }
 
@@ -41,6 +43,11 @@ public abstract class Provider
 
     /// <summary>The button that puts that right.</summary>
     public virtual string Replace => "Replace key";
+
+    /// <summary>Has the tool sign the user in, and waits until they're done in the browser.</summary>
+    /// <param name="connection">The connection to repair, or null to add one.</param>
+    /// <param name="show">Takes the code to enter there, from a provider that wants one.</param>
+    public virtual Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Confirms whose credential it is, and lists what it can track.</summary>
     public abstract Task<Account> Verify(Access access, CancellationToken ct);
@@ -97,6 +104,9 @@ public sealed record Field(string Key, string Label, string Help = null)
     /// <summary>Can change while the key stays the same.</summary>
     public bool IsSetting => !IsSecret && (IsList || IsOptional);
 }
+
+/// <summary>What to enter at an address to sign in.</summary>
+public sealed record SignInCode(string Code, string Url);
 
 /// <summary>A subscription, app or repository the user can choose to track.</summary>
 public sealed record Choice(string Id, string Name);

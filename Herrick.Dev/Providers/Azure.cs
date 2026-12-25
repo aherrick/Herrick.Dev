@@ -6,9 +6,10 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>Azure resources and costs, read with the Azure CLI's sign-in.</summary>
-public sealed class Azure(Api api, AzureCli cli, TimeProvider time) : Provider
+public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 {
     const string Management = "https://management.azure.com";
+    const string Quietly = "--output json --only-show-errors";
 
     public override string Id => "azure";
 
@@ -21,13 +22,14 @@ public sealed class Azure(Api api, AzureCli cli, TimeProvider time) : Provider
     public override string[] Steps =>
     [
         "Install the Azure CLI, Microsoft's free command-line tool for Azure, unless you have it already.",
-        "Choose Sign in with Microsoft. If the Azure CLI is signed in, you won't be asked again.",
+        "If it isn't signed in on this PC yet, continuing opens Microsoft's sign-in page.",
         "If you own your subscriptions, you have both roles already."
     ];
 
     public override string Charges => "Free.";
 
-    // The sign-in is all it takes.
+    public override Tool Tool { get; } = new("Azure CLI", "az.cmd", @"%ProgramFiles%\Microsoft SDKs\Azure\CLI2\wbin", "az login");
+
     public override Field[] Fields => [];
 
     public override Source[] Sources =>
@@ -45,13 +47,13 @@ public sealed class Azure(Api api, AzureCli cli, TimeProvider time) : Provider
 
     public override string Replace => "Reconnect Azure";
 
-    /// <summary>Opens Microsoft's sign-in page, and waits until the user is done there.</summary>
-    /// <param name="connection">The connection to repair, or null to add one.</param>
-    public Task SignIn(Connection connection, CancellationToken ct) => cli.SignIn(connection?.Settings["TenantId"], ct);
+    // The Azure CLI opens Microsoft's page itself, and there's no code to show.
+    public override Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct) =>
+        cli.SignIn(Tool, $"login{(connection is null ? "" : $" --tenant {connection.Settings["TenantId"]}")} {Quietly}", null, ct);
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
-        var current = await cli.Account(ct);
+        var current = await Ask("account show", ct);
         var user = (string)current["user"]["name"];
         // It stays with the directory it was connected in, whichever one the user works in later.
         access.Settings.TryAdd("TenantId", (string)current["tenantId"]);
@@ -164,5 +166,8 @@ public sealed class Azure(Api api, AzureCli cli, TimeProvider time) : Provider
         }
     }
 
-    async Task<string> Token(Access access, CancellationToken ct) => access.Token ??= await cli.Token(access.Settings["TenantId"], ct);
+    async Task<string> Token(Access access, CancellationToken ct) =>
+        access.Token ??= (string)(await Ask($"account get-access-token --tenant {access.Settings["TenantId"]}", ct))["accessToken"];
+
+    async Task<JsonNode> Ask(string command, CancellationToken ct) => JsonNode.Parse(await cli.Ask(Tool, $"{command} {Quietly}", ct));
 }

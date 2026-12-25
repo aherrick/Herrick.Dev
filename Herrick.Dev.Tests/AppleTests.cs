@@ -70,6 +70,21 @@ public sealed class AppleTests : IAsyncDisposable
         Assert.Equal("Tides", Assert.Single((await app.SyncAfter(TimeSpan.FromSeconds(15))).Apps).Item.Name);
     }
 
+    [Fact]
+    public async Task ChoicesSurviveANewKey()
+    {
+        var access = Access();
+        access.Tracked = ["1"];
+        var id = await app.Connect("apple", access);
+        app.FillIn("Apple", $$"""
+            {"IssuerId":"11111111-2222-3333-4444-555555555555","KeyId":"RENEWED123","PrivateKey":"{{key.ExportPkcs8PrivateKeyPem().ReplaceLineEndings(" ")}}"}
+            """);
+        await app.SyncAfter(TimeSpan.FromSeconds(15));
+        var connection = Assert.Single((await app.Dashboard()).Connections);
+        Assert.Equal((id, "RENEWED123"), (connection.Id, connection.Settings["KeyId"]));
+        Assert.Equal(["1"], connection.Tracked);
+    }
+
     [Theory]
     [InlineData("WAITING_FOR_REVIEW", ReleaseState.WaitingForReview)]
     [InlineData("IN_REVIEW", ReleaseState.InReview)]

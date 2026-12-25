@@ -24,7 +24,9 @@ public sealed class SyncTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
-    Task<int> ConnectGitHub() => app.Connect("github", new() { Secrets = new() { ["Token"] = "github_pat_example" } });
+    Task<int> ConnectGitHub() => app.Connect("github", new());
+
+    Task<int> ConnectBrightData() => app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
 
     [Fact]
     public async Task ANewInstallationAsksNobodyAnything()
@@ -51,7 +53,7 @@ public sealed class SyncTests : IAsyncDisposable
     [Fact]
     public async Task EachSourceKeepsItsOwnSchedule()
     {
-        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        await ConnectBrightData();
         app.Providers.Requests.Clear();
         await app.SyncAfter(TimeSpan.FromMinutes(59));
         Assert.Empty(app.Providers.Requests);
@@ -107,18 +109,23 @@ public sealed class SyncTests : IAsyncDisposable
         Assert.Equal("GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
     }
 
-    [Fact]
-    public async Task ACredentialAProviderRepeatsIsNeverSavedOrLogged()
+    [Theory]
+    // One is the GitHub CLI's, the other is in the settings file.
+    [InlineData("/user/repos", FakeCli.GitHubToken)]
+    [InlineData("/customer/balance", "bright-key")]
+    public async Task ACredentialAProviderRepeatsIsNeverSavedOrLogged(string address, string credential)
     {
         await ConnectGitHub();
-        app.Providers.Answer("/user/repos", """{"message":"The token github_pat_example may not do this"}""", HttpStatusCode.Forbidden);
-        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
-        Assert.Equal("The token [redacted] may not do this", dashboard.Connections[0].Snapshots[0].Error);
-        app.Providers.Answer("/user/repos", (_, _) => throw new InvalidOperationException("Failed with github_pat_example"));
+        await ConnectBrightData();
+        app.Providers.Answer(address, $$"""{"message":"The token {{credential}} may not do this"}""", HttpStatusCode.Forbidden);
+        var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Equal("The token [redacted] may not do this",
+            Assert.Single(dashboard.Connections.SelectMany(connection => connection.Snapshots), snapshot => snapshot.Problem != Problem.None).Error);
+        app.Providers.Answer(address, (_, _) => throw new InvalidOperationException($"Failed with {credential}"));
         await app.SyncAfter(TimeSpan.FromDays(1));
         var files = app.EverythingElseOnDisk();
         Assert.Contains("Failed with [redacted]", files);
-        Assert.DoesNotContain("github_pat_example", files);
+        Assert.DoesNotContain(credential, files);
     }
 
     [Fact]
@@ -126,7 +133,7 @@ public sealed class SyncTests : IAsyncDisposable
     {
         await ConnectGitHub();
         app.Providers.Answer("/costs/export/json", """{"message":"This key can't read billing"}""", HttpStatusCode.Forbidden);
-        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        await ConnectBrightData();
         var dashboard = await app.Dashboard();
         Assert.Equal("Bright Data spending has never synced.", Assert.Single(dashboard.Alerts).Title);
         Assert.Equal(50, Assert.Single(dashboard.Balances).Amount.Amount);

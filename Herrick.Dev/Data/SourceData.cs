@@ -86,8 +86,7 @@ public enum RenewalKind
 {
     Certificate,
     Profile,
-    Domain,
-    Token
+    Domain
 }
 
 /// <param name="Url">Where to renew it, when that's known.</param>

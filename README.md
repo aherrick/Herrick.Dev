@@ -14,6 +14,8 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 
 The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
 
+When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard.
+
 ## Settings
 
 Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates it blank, and picks up what you change within seconds:
@@ -21,7 +23,6 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 ```json
 {
   "Port": 7342,
-  "GitHub": { "Token": "" },
   "Apple": { "IssuerId": "", "KeyId": "", "PrivateKey": "" },
   "GooglePlay": { "ServiceAccountKey": "" },
   "GoogleCloud": { "ServiceAccountKey": "", "BillingTable": "" },
@@ -32,7 +33,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 ```
 
 - Fill in a part to connect that account, and empty it to disconnect. Connecting and disconnecting in the dashboard changes this file for you.
-- Azure isn't in it, as you sign in to that in the dashboard.
+- Azure and GitHub aren't in it, as they need no key.
 - Apple's `PrivateKey` is the text of the `.p8` file on one line, with a space or `\n` for each line break.
 - A `ServiceAccountKey` is Google's JSON file, pasted in as it is.
 - A new `Port` counts after a restart.
@@ -45,8 +46,8 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
-| Azure | This month's spending and your resources | Microsoft's sign-in, through the Azure CLI |
-| GitHub | Last push and latest build of your 15 most recently pushed repositories | A fine-grained token that can read Actions |
+| Azure | This month's spending and your resources | The Azure CLI's sign-in |
+| GitHub | Last push and latest build of your 15 most recently pushed repositories | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google Play | Live versions, reviews and rollouts | A service account key |
 | Google Cloud | This month's spending and your projects | A service account key, and a billing export to BigQuery for the spending |
@@ -56,7 +57,10 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 
 Under **Expenses**, add by hand what no provider reports, such as a membership or a domain.
 
-Azure needs the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows), Microsoft's free command-line tool (`winget install Microsoft.AzureCLI`). If you've used `az login` on this PC, you're signed in already. If not, the dashboard opens Microsoft's sign-in page for you. It shows the directory your current subscription is in: to use another one, pick a subscription there with `az account set` before you connect.
+Azure and GitHub need no key, only their free command-line tools: the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install Microsoft.AzureCLI`) and the [GitHub CLI](https://cli.github.com) (`winget install GitHub.cli`). If you've used `az login` or `gh auth login` on this PC, you're signed in already. If not, the dashboard takes you to the sign-in page. Those sign-ins can do more than read, but Herrick.Dev never does.
+
+- Azure shows the directory your current subscription is in. For another one, pick a subscription there with `az account set` before you connect.
+- GitHub shows the account that's active in the GitHub CLI. For another one, use `gh auth switch` before you connect.
 
 ## What the numbers mean
 
@@ -67,7 +71,7 @@ Azure needs the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-
 
 ## Your data
 
-Everything is in `%LOCALAPPDATA%\Herrick.Dev`: the settings, a database with your history, and two weeks of logs. Your Azure sign-in stays with the Azure CLI. The app answers only your own PC, talks to each provider directly and has no telemetry.
+Everything is in `%LOCALAPPDATA%\Herrick.Dev`: the settings, a database with your history, what you were last notified about, and two weeks of logs. Your Azure and GitHub sign-ins stay with their CLIs. The app answers only your own PC, talks to each provider directly and has no telemetry.
 
 **Disconnect** removes an account's keys, and **Clear history** deletes the rest of it. Updating or uninstalling the app leaves the folder alone, so to remove everything, uninstall the app and delete it.
 
@@ -82,7 +86,7 @@ dotnet test --project Herrick.Dev.Tests    # offline, with made-up accounts
 
 Exit an installed copy first, as only one can use the port.
 
-To add a provider, write one class in `Herrick.Dev/Providers`, like `GitHub.cs`, register it in `Server.cs` and add its logo to `wwwroot/icons.svg`.
+To add a provider, write one class in `Herrick.Dev/Providers`, like `X.cs`, register it in `Server.cs` and add its logo to `wwwroot/icons.svg`.
 
 To release, push to `main`, then run the **Release** workflow in the Actions tab. It publishes the installers to a GitHub release, where installed copies find their update.
 

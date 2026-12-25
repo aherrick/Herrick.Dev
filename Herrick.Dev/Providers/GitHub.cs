@@ -1,11 +1,13 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
 
 namespace Herrick.Dev.Providers;
 
-/// <summary>The most recently pushed repositories, with the latest GitHub Actions run of each.</summary>
-public sealed class GitHub(Api api) : Provider
+/// <summary>
+/// The most recently pushed repositories, with the latest GitHub Actions run of each, read with the GitHub CLI's sign-in.
+/// </summary>
+public sealed partial class GitHub(Api api, Cli cli) : Provider
 {
     const int Shown = 15;
     const int PageSize = 100;
@@ -16,75 +18,80 @@ public sealed class GitHub(Api api) : Provider
 
     public override string Shows => $"Last push and latest build for your {Shown} most active repositories";
 
-    // Fills in the permission as well.
-    public override string SetupUrl => "https://github.com/settings/personal-access-tokens/new?name=Herrick.Dev&actions=read";
+    public override string SetupUrl => "https://cli.github.com";
 
     public override string[] Steps =>
     [
-        "Create a fine-grained personal access token. The setup page has its permission filled in: Actions, read-only. GitHub adds Metadata by itself.",
-        "Under Repository access, choose all your repositories, or only the ones to show.",
-        "Copy the token when GitHub shows it. It's shown only once."
+        "Install the GitHub CLI, GitHub's free command-line tool, unless you have it already.",
+        "If it isn't signed in on this PC yet, continuing gives you a code to enter on GitHub's page."
     ];
 
     public override string Charges => "Free.";
 
-    public override Field[] Fields => [new("Token", "Personal access token") { IsSecret = true }];
+    public override Tool Tool { get; } = new("GitHub CLI", "gh.exe", @"%ProgramFiles%\GitHub CLI", "no oauth token found", "gh auth login");
+
+    public override Field[] Fields => [];
 
     public override Source[] Sources =>
     [
-        new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to Actions and Metadata", Builds)
+        new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to the repositories and their Actions", Builds)
     ];
 
-    public override string ManageUrl => "https://github.com/settings/personal-access-tokens";
+    public override string ManageUrl => "https://github.com/settings/applications";
 
     public override string Choices => "repositories";
 
-    public override string Rejected => "GitHub rejected the saved token.";
+    public override string Rejected => "GitHub needs you to sign in again.";
 
-    public override string Replace => "Update token";
+    public override string Replace => "Reconnect GitHub";
+
+    public override Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct) =>
+        cli.SignIn(Tool, "auth login --hostname github.com --web", line =>
+        {
+            if (OneTimeCode().Match(line) is { Success: true } code)
+            {
+                show(new(code.Value, "https://github.com/login/device"));
+            }
+        }, ct);
+
+    [GeneratedRegex("[0-9A-Z]{4}-[0-9A-Z]{4}")]
+    private static partial Regex OneTimeCode();
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
-        var user = await api.Send(Request("/user", access), ct);
-        var (repositories, _) = await Repositories(access, _ => true, int.MaxValue, ct);
-        return new(user["id"].ToString(), (string)user["login"],
-            [.. repositories.Select(repo => new Choice(repo["id"].ToString(), (string)repo["full_name"]))]);
+        var user = await Get("/user", access, ct);
+        // It stays with the account it was connected for, whichever one the user switches to later.
+        access.Settings.TryAdd("Login", (string)user["login"]);
+        return new(user["id"].ToString(), (string)user["login"], [.. (await Repositories(access, _ => true, int.MaxValue, ct))
+            .Select(repo => new Choice(repo["id"].ToString(), (string)repo["full_name"]))]);
     }
 
     async Task<SourceData> Builds(Access access, CancellationToken ct)
     {
-        var (repositories, tokenExpires) = await Repositories(access, access.Tracks, Shown, ct);
+        var repositories = await Repositories(access, access.Tracks, Shown, ct);
         var repos = await Task.WhenAll(repositories.Take(Shown).Select(repo => WithBuild(repo, access, ct)));
-        // One repository can hide its builds. When they all do, it's the token that lacks access.
+        // One repository can hide its builds. When they all do, it's the sign-in that lacks access.
         if (repos.Length > 0 && repos.All(repo => repo.Build.Result == BuildResult.Unknown))
         {
-            throw new ProviderException(Problem.Permission, "The token can see repositories but not their Actions runs.");
+            throw new ProviderException(Problem.Permission, "The sign-in can see repositories but not their Actions runs.");
         }
-        return new()
-        {
-            Repos = [.. repos],
-            Renewals = tokenExpires is { } expires ? [new("GitHub token", RenewalKind.Token, expires, ManageUrl)] : []
-        };
+        return new() { Repos = [.. repos] };
     }
 
     // The most recently pushed come first, so it stops asking for more once there are enough.
-    async Task<(List<JsonNode> Repositories, DateTimeOffset? TokenExpires)> Repositories(Access access, Func<string, bool> isWanted,
-        int enough, CancellationToken ct)
+    async Task<List<JsonNode>> Repositories(Access access, Func<string, bool> isWanted, int enough, CancellationToken ct)
     {
         var repositories = new List<JsonNode>();
-        DateTimeOffset? tokenExpires = null;
         for (var page = 1; repositories.Count < enough; page++)
         {
-            using var response = await api.Respond(Request($"/user/repos?sort=pushed&per_page={PageSize}&page={page}", access), ct);
-            tokenExpires = TokenExpiry(response);
-            var batch = (await Api.Read(response, ct)).AsArray();
+            var batch = (await Get($"/user/repos?sort=pushed&per_page={PageSize}&page={page}", access, ct)).AsArray();
             repositories.AddRange(batch.Where(repo => !(bool)repo["archived"] && isWanted(repo["id"].ToString())));
             if (batch.Count < PageSize)
             {
                 break;
             }
         }
-        return (repositories, tokenExpires);
+        return repositories;
     }
 
     async Task<Repo> WithBuild(JsonNode repo, Access access, CancellationToken ct) => new((string)repo["full_name"],
@@ -95,7 +102,7 @@ public sealed class GitHub(Api api) : Provider
         JsonNode runs;
         try
         {
-            runs = await api.Send(Request($"/repos/{repository}/actions/runs?per_page=1", access), ct);
+            runs = await Get($"/repos/{repository}/actions/runs?per_page=1", access, ct);
         }
         catch (ProviderException e) when (e.Problem is Problem.Permission or Problem.Setup)
         {
@@ -118,15 +125,16 @@ public sealed class GitHub(Api api) : Provider
             (string)run["html_url"]);
     }
 
-    // GitHub sends when a token expires with every answer, such as "2027-01-23 14:05:31 UTC".
-    static DateTimeOffset? TokenExpiry(HttpResponseMessage response) =>
-        DateTimeOffset.TryParse(Api.Header(response, "github-authentication-token-expiration")?.Replace("UTC", "+00:00"),
-            CultureInfo.InvariantCulture, out var expires) ? expires : null;
-
-    static HttpRequestMessage Request(string path, Access access)
+    async Task<JsonNode> Get(string path, Access access, CancellationToken ct)
     {
-        var request = Api.Request(HttpMethod.Get, "https://api.github.com" + path, access.Secrets["Token"]);
+        var request = Api.Request(HttpMethod.Get, "https://api.github.com" + path, access.Token ??= await Token(access, ct));
         request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
-        return request;
+        return await api.Send(request, ct);
+    }
+
+    async Task<string> Token(Access access, CancellationToken ct)
+    {
+        var user = access.Settings.GetValueOrDefault("Login") is { } login ? $" --user {login}" : "";
+        return (await cli.Ask(Tool, $"auth token --hostname github.com{user}", ct)).Trim();
     }
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Herrick.Dev.Providers;
+using Herrick.Dev.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -97,10 +98,14 @@ public sealed class WebsiteTests : IAsyncLifetime
         Assert.Equal(new DateTimeOffset(certificate.NotAfter), Assert.Single(dashboard.Sites).Item.CertificateExpires);
         Assert.Equal(["The certificate for 127.0.0.1 expires in 5 days.", "127.0.0.1 is down."], dashboard.Alerts.Select(alert => alert.Title));
         Assert.Equal("Visitors get a certificate browsers don't trust.", dashboard.Alerts[1].Detail);
+        var news = app.Get<News>();
+        Assert.Equal(2, news.Take(dashboard.Alerts).Count);
+        app.Time.Now += TimeSpan.FromDays(1);
+        Assert.Empty(news.Take((await app.Dashboard()).Alerts));
 
         // Once it has expired, that's all there is to say.
-        app.Time.Now += TimeSpan.FromDays(6);
-        Assert.Equal("The certificate for 127.0.0.1 expired yesterday.", Assert.Single((await app.Dashboard()).Alerts).Title);
+        app.Time.Now += TimeSpan.FromDays(5);
+        Assert.Equal("The certificate for 127.0.0.1 expired yesterday.", Assert.Single(news.Take((await app.Dashboard()).Alerts)).Title);
     }
 
     [Fact]

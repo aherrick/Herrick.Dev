@@ -19,30 +19,56 @@ public sealed class GitHubTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
-    static Access Access() => new() { Secrets = new() { ["Token"] = "github_pat_example" } };
-
     // GitHub gives a hundred at a time.
-    void Repositories(int count, string expires = null) => app.Providers.Answer("/user/repos", (request, _) =>
+    void Repositories(int count) => app.Providers.Answer("/user/repos", (request, _) =>
     {
         var page = int.Parse(QueryHelpers.ParseQuery(request.RequestUri.Query)["page"]);
-        var response = FakeProviders.Json($"[{string.Join(",", Enumerable.Range(1, count).Skip((page - 1) * 100).Take(100).Select(number => $$"""
+        return FakeProviders.Json($"[{string.Join(",", Enumerable.Range(1, count).Skip((page - 1) * 100).Take(100).Select(number => $$"""
             {"id":{{number}},"full_name":"ada/repo-{{number}}","html_url":"https://github.com/ada/repo-{{number}}","archived":{{(number == 2 ? "true" : "false")}},"pushed_at":"2026-12-14T20:00:00Z"}
             """))}]");
-        if (expires is not null)
-        {
-            response.Headers.Add("github-authentication-token-expiration", expires);
-        }
-        return response;
     });
 
     void LatestRun(string conclusion) => app.Providers.Answer("/actions/runs", $$"""
         {"workflow_runs":[{"name":"CI","head_branch":"main","conclusion":{{(conclusion is null ? "null" : $"\"{conclusion}\"")}},"run_started_at":"2026-12-15T14:00:00Z","html_url":"https://github.com/ada/repo-1/actions/runs/7"}]}
         """);
 
-    async Task<Dashboard> Connect()
+    async Task<Dashboard> Connect(params List<string> tracked)
     {
-        await app.Connect("github", Access());
+        await app.Connect("github", new() { Tracked = tracked });
         return await app.Dashboard();
+    }
+
+    [Fact]
+    public async Task TheGitHubClisSignInIsAllItTakes()
+    {
+        Assert.Equal("ada", Assert.Single((await Connect()).Connections).AccountName);
+        Assert.DoesNotContain(app.Cli.Commands, command => command.Contains("login"));
+        // It stays with that account, whichever one the user switches to later.
+        app.Cli.Commands.Clear();
+        await app.SyncAfter(TimeSpan.FromMinutes(5));
+        Assert.Equal("auth token --hostname github.com --user ada", Assert.Single(app.Cli.Commands));
+    }
+
+    [Theory]
+    [InlineData("no oauth token found for github.com\n", Problem.SignIn, "no oauth token found for github.com")]
+    [InlineData("the token for github.com has expired; please run 'gh auth login' to re-authenticate\n", Problem.SignIn,
+        "the token for github.com has expired; please run 'gh auth login' to re-authenticate")]
+    // What it says while it waits doesn't matter anymore.
+    [InlineData("Open this URL to continue in your web browser: https://github.com/login/device\r\nfailed to authenticate via web browser: timed out\r\n",
+        Problem.Temporary, "failed to authenticate via web browser: timed out")]
+    public async Task WhatTheGitHubCliSaysIsSortedByWhatHelps(string error, Problem problem, string message)
+    {
+        app.Cli.Error = error;
+        var refusal = await Assert.ThrowsAsync<ProviderException>(() => Connect());
+        Assert.Equal((problem, message), (refusal.Problem, refusal.Message));
+    }
+
+    [Fact]
+    public async Task SigningInShowsTheCodeGitHubAsksFor()
+    {
+        SignInCode shown = null;
+        await app.Provider("github").SignIn(null, code => shown = code, default);
+        Assert.Equal(new("ABCD-1234", "https://github.com/login/device"), shown);
     }
 
     [Fact]
@@ -63,10 +89,7 @@ public sealed class GitHubTests : IAsyncDisposable
     public async Task EveryRepositoryCanBeChosen(int count)
     {
         Repositories(count);
-        var access = Access();
-        access.Tracked = [$"{count}"];
-        await app.Connect("github", access);
-        var dashboard = await app.Dashboard();
+        var dashboard = await Connect($"{count}");
         Assert.Equal($"ada/repo-{count}", Assert.Single(dashboard.Repos).Item.Name);
         // Without the archived one.
         Assert.Equal(count - 1, (await app.Get<ConnectionService>().Choices(dashboard.Connections[0], default)).Count);
@@ -110,39 +133,27 @@ public sealed class GitHubTests : IAsyncDisposable
     public async Task OnlyTheChosenRepositoriesAreAskedAbout()
     {
         Repositories(5);
-        var access = Access();
-        access.Tracked = ["4"];
-        await app.Connect("github", access);
-        Assert.Equal("ada/repo-4", Assert.Single((await app.Dashboard()).Repos).Item.Name);
+        Assert.Equal("ada/repo-4", Assert.Single((await Connect("4")).Repos).Item.Name);
         Assert.Single(app.Providers.Requests, url => url.Contains("/actions/runs"));
     }
 
     [Fact]
-    public async Task ATokenThatCannotSeeBuildsNeedsAccess()
+    public async Task ASignInThatCannotSeeBuildsNeedsAccess()
     {
-        app.Providers.Answer("/actions/runs", """{"message":"Resource not accessible by personal access token"}""", HttpStatusCode.Forbidden);
+        app.Providers.Answer("/actions/runs", """{"message":"Resource not accessible"}""", HttpStatusCode.Forbidden);
         var alert = Assert.Single((await Connect()).Alerts);
-        Assert.Equal(("GitHub builds have never synced.", "Your account needs read access to Actions and Metadata.", "Check permissions"),
+        Assert.Equal(("GitHub builds have never synced.", "Your account needs read access to the repositories and their Actions.", "Check permissions"),
             (alert.Title, alert.Detail, alert.Action));
     }
 
     [Fact]
-    public async Task ARejectedTokenIsReplaced()
+    public async Task ASignInThatWasTakenBackIsRepeated()
     {
         await Connect();
         app.Providers.Answer("api.github.com", """{"message":"Bad credentials"}""", HttpStatusCode.Unauthorized);
         var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts);
-        Assert.Equal(("GitHub rejected the saved token.", "GitHub: Builds stopped updating after 10:00 AM.", "Update token"),
+        Assert.Equal(("GitHub needs you to sign in again.", "GitHub: Builds stopped updating after 10:00 AM.", "Reconnect GitHub"),
             (alert.Title, alert.Detail, alert.Action));
-    }
-
-    [Fact]
-    public async Task TheTokenItselfIsARenewal()
-    {
-        Repositories(1, "2027-01-05 09:30:00 UTC");
-        var dashboard = await Connect();
-        Assert.Equal(("GitHub token", "Access token", new DateOnly(2027, 1, 5)), Assert.Single(dashboard.Renewals) is var line ? (line.Name, line.Kind, line.Date) : default);
-        Assert.Equal("GitHub token expires in 21 days.", Assert.Single(dashboard.Alerts).Title);
     }
 
     [Fact]

@@ -49,7 +49,7 @@ public sealed class AzureTests : IAsyncDisposable
         await Connect();
         File.WriteAllText(app.SettingsPath, "{}");
         Assert.Single((await app.SyncAfter(TimeSpan.FromSeconds(15))).Connections);
-        Assert.DoesNotContain(app.AzureCli.Commands, command => command.StartsWith("login"));
+        Assert.DoesNotContain(app.Cli.Commands, command => command.StartsWith("login"));
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task AnExpiredSignInIsOneAlertUntilTheUserSignsInAgain()
     {
         var id = await Connect();
-        app.AzureCli.Error = Expired;
+        app.Cli.Error = Expired;
         var dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
         // One alert, though both sources stopped.
         var alert = Assert.Single(dashboard.Alerts);
@@ -129,9 +129,9 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.Equal("Azure: Resources and spending stopped updating after yesterday, 10:00 AM.", alert.Detail);
         Assert.Equal(("Reconnect Azure", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
 
-        var (connections, azure, access) = (app.Get<ConnectionService>(), (Azure)app.Provider("azure"), new Access { Settings = dashboard.Find(id).Settings });
-        await azure.SignIn(dashboard.Find(id), default);
-        Assert.StartsWith("login --tenant example-tenant ", app.AzureCli.Commands[^1]);
+        var (connections, azure, access) = (app.Get<ConnectionService>(), app.Provider("azure"), new Access { Settings = dashboard.Find(id).Settings });
+        await azure.SignIn(dashboard.Find(id), null, default);
+        Assert.StartsWith("login --tenant example-tenant ", app.Cli.Commands[^1]);
         // Signing in isn't enough. The warning goes once the data is back.
         Assert.Single((await app.Dashboard()).Alerts);
         await connections.Reconnect(id, await connections.Verify(azure, access, default), access, default);
@@ -145,10 +145,10 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task SigningInOutsideTheAppCountsToo()
     {
         await Connect();
-        app.AzureCli.Error = Expired;
+        app.Cli.Error = Expired;
         await app.SyncAfter(TimeSpan.FromDays(1));
         await app.SyncAfter(TimeSpan.FromSeconds(15));
-        app.AzureCli.Error = null;
+        app.Cli.Error = null;
         await app.SyncAfter(TimeSpan.FromHours(1));
         Assert.Empty((await app.SyncAfter(TimeSpan.FromSeconds(15))).Alerts);
     }
@@ -157,9 +157,9 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task AReconnectThatWasInterruptedCarriesOnInTheBackground()
     {
         var id = await Connect();
-        app.AzureCli.Error = Expired;
+        app.Cli.Error = Expired;
         var dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
-        app.AzureCli.Error = null;
+        app.Cli.Error = null;
         app.Time.Now += TimeSpan.FromMinutes(1);
         var (connections, access) = (app.Get<ConnectionService>(), new Access { Settings = dashboard.Find(id).Settings });
         var account = await connections.Verify(app.Provider("azure"), access, default);
@@ -174,7 +174,7 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task SigningInAsSomeoneElseDoesNotSwitchAccounts()
     {
         var id = await Connect();
-        app.AzureCli.User = "grace@example.com";
+        app.Cli.User = "grace@example.com";
         var (connections, access) = (app.Get<ConnectionService>(), new Access());
         var account = await connections.Verify(app.Provider("azure"), access, default);
         var refusal = await Assert.ThrowsAsync<ProviderException>(() => connections.Reconnect(id, account, access, default));
@@ -185,16 +185,16 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task WorkingInAnotherDirectoryDoesNotSwitchDirectories()
     {
         var id = await Connect();
-        app.AzureCli.Tenant = "another-tenant";
-        app.AzureCli.Commands.Clear();
+        app.Cli.Tenant = "another-tenant";
+        app.Cli.Commands.Clear();
         var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
         await app.Get<ConnectionService>().Choices(dashboard.Find(id), default);
         Assert.Equal(["get-access-token --tenant example-tenant", "show", "get-access-token --tenant example-tenant"],
-            app.AzureCli.Commands.Select(command => command["account ".Length..command.IndexOf(" --output")]));
+            app.Cli.Commands.Select(command => command["account ".Length..command.IndexOf(" --output")]));
     }
 
     [Theory]
-    [InlineData(FakeAzureCli.SignedOut, false, Problem.SignIn, "Please run 'az login' to setup account.")]
+    [InlineData(FakeCli.AzureSignedOut, false, Problem.SignIn, "Please run 'az login' to setup account.")]
     [InlineData(Expired, false, Problem.SignIn, "AADSTS700082: The refresh token has expired due to inactivity.")]
     // Python can have something to say first.
     [InlineData("C:\\x.py:1: UserWarning: Old.\r\n  warn()\r\nERROR: HTTPSConnectionPool: Max retries exceeded", false, Problem.Temporary,
@@ -202,7 +202,7 @@ public sealed class AzureTests : IAsyncDisposable
     [InlineData(Expired, true, Problem.Offline, "This PC is offline.")]
     public async Task WhatTheAzureCliSaysIsSortedByWhatHelps(string error, bool isOffline, Problem problem, string message)
     {
-        (app.AzureCli.Error, app.Providers.IsOffline) = (error, isOffline);
+        (app.Cli.Error, app.Providers.IsOffline) = (error, isOffline);
         var refusal = await Assert.ThrowsAsync<ProviderException>(Connect);
         Assert.Equal((problem, message), (refusal.Problem, refusal.Message));
     }

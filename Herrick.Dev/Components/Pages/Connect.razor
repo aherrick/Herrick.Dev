@@ -53,7 +53,7 @@
     <section class="card">
         <form @onsubmit="Submit">
             <fieldset disabled="@(!RendererInfo.IsInteractive)">
-                <h2>@(provider.SignsIn ? "Sign in" : "Enter it here")</h2>
+                <h2>@(provider.SignsIn ? $"Use the {provider.Tool.Name}'s sign-in" : "Enter it here")</h2>
                 @foreach (var field in provider.Fields)
                 {
                     <FieldInput Field="field" @bind-Value="values[field.Key]" IsRequired="IsRequired(field)">
@@ -63,8 +63,16 @@
                         }
                     </FieldInput>
                 }
+                @if (oneTime is not null)
+                {
+                    <div class="tile" role="status">
+                        <div class="muted">Enter this code on @provider.Name's page</div>
+                        <div class="value">@oneTime.Code</div>
+                    </div>
+                    <p><Anchor Href="@oneTime.Url" Class="button primary">Open @provider.Name</Anchor></p>
+                }
                 <button class="primary" disabled="@isBusy">
-                    @(isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : provider.SignsIn ? "Sign in with Microsoft" : "Continue")
+                    @(isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : "Continue")
                 </button>
                 <p class="muted small">@kept</p>
             </fieldset>
@@ -132,11 +140,12 @@ else
     string error;
     bool isBusy;
     bool isSigningIn;
+    SignInCode oneTime;
 
     string title => connection is null ? $"Connect {provider.Name}" : provider.Replace;
 
     string kept => provider.SignsIn
-        ? "The Azure CLI keeps your sign-in. Herrick.Dev doesn't."
+        ? $"The {provider.Tool.Name} keeps your sign-in. Herrick.Dev doesn't."
         : $"Saved on this PC as plain text, in {Settings.Path}.";
 
     bool hasFailed => tests.Values.Any(outcome => outcome.Problem != Problem.None);
@@ -194,15 +203,21 @@ else
             await Verify();
         }
         // Only asks whoever isn't signed in already.
-        catch (ProviderException e) when (e.Problem == Problem.SignIn && provider is Azure azure)
+        catch (ProviderException e) when (e.Problem == Problem.SignIn && provider.SignsIn)
         {
             isSigningIn = true;
             StateHasChanged();
-            await azure.SignIn(connection, leaving.Token);
-            isSigningIn = false;
+            await provider.SignIn(connection, Show, leaving.Token);
+            (isSigningIn, oneTime) = (false, null);
             await Verify();
         }
     });
+
+    void Show(SignInCode shown)
+    {
+        oneTime = shown;
+        StateHasChanged();
+    }
 
     async Task Verify()
     {
@@ -260,7 +275,7 @@ else
         }
         finally
         {
-            (isBusy, isSigningIn) = (false, false);
+            (isBusy, isSigningIn, oneTime) = (false, false, null);
         }
     }
 

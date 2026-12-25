@@ -22,6 +22,9 @@ public sealed record Row<T>(T Item, Feed Feed);
 /// <param name="Url">Where to do it, or null when the details have to say.</param>
 public sealed record Alert(bool IsCritical, string Title, string Detail, string Action, string Url)
 {
+    /// <summary>What it's about, for an alert whose title changes while that stays the same.</summary>
+    public string Key { get => field ?? Title; init; }
+
     /// <summary>The sources to sync again, when trying again is the thing to do.</summary>
     public Func<Connection, Source, bool> Retry { get; init; }
 }
@@ -146,8 +149,7 @@ public sealed class Dashboard
         {
             RenewalKind.Certificate => ("Signing certificate", "New builds can't be signed with it after that.", "Open certificates"),
             RenewalKind.Profile => ("Provisioning profile", "Builds that use it can't be installed or submitted after that.", "Open profiles"),
-            RenewalKind.Domain => ("Domain", $"Renew it with {renewal.Registrar ?? "your registrar"}, or its sites and email stop.", "Open registrar"),
-            _ => ("Access token", "GitHub stops updating here once it does.", "Open tokens")
+            _ => ("Domain", $"Renew it with {renewal.Registrar ?? "your registrar"}, or its sites and email stop.", "Open registrar")
         };
         return new(renewal.Name, kind, impact, clock.DayOf(renewal.Expires), Month, null, action, renewal.Url);
     }
@@ -253,7 +255,7 @@ public sealed class Dashboard
         alerts.AddRange(Repos.SelectMany(BuildAlerts));
         alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
             $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
-            "Add funds", line.Feed.Provider.ManageUrl)));
+            "Add funds", line.Feed.Provider.ManageUrl) { Key = $"{line.Name} balance" }));
         alerts.AddRange(Renewals.SelectMany(RenewalAlerts));
         return alerts;
     }
@@ -283,9 +285,10 @@ public sealed class Dashboard
             var title = feed.IsUnknown
                 ? $"{provider.Name} {feed.Source.Name} {Have([feed])} never synced."
                 : $"{provider.Name} {feed.Source.Name} last updated {clock.When(feed.Snapshot.SucceededAt.Value)}.";
-            yield return feed.Snapshot.Problem == Problem.Permission
-                ? new(false, title, $"{rest}Your account needs {feed.Source.Needs}.", "Check permissions", page)
-                : new(false, title, rest + feed.Snapshot.Error, "Check connection", page);
+            var (detail, action) = feed.Snapshot.Problem == Problem.Permission
+                ? ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions")
+                : (rest + feed.Snapshot.Error, "Check connection");
+            yield return new(false, title, detail, action, page) { Key = $"{provider.Name} {feed.Source.Name}" };
         }
 
         // A first failure is retried within a minute, so only one that lasts is worth mentioning.
@@ -318,8 +321,9 @@ public sealed class Dashboard
         if (site.CertificateExpires is { } expires && clock.DayOf(expires) <= clock.Today.AddDays(Week))
         {
             var isOver = clock.DayOf(expires) < clock.Today;
-            yield return new(true, $"The certificate for {host} {(isOver ? "expired" : "expires")} {clock.Until(clock.DayOf(expires))}.",
-                $"Browsers {(isOver ? "" : "will ")}warn visitors away until it's renewed.", "Open site", site.Url);
+            var verb = isOver ? "expired" : "expires";
+            yield return new(true, $"The certificate for {host} {verb} {clock.Until(clock.DayOf(expires))}.",
+                $"Browsers {(isOver ? "" : "will ")}warn visitors away until it's renewed.", "Open site", site.Url) { Key = $"{host} certificate {verb}" };
             if (isOver)
             {
                 // That's also why it's down.
@@ -363,7 +367,7 @@ public sealed class Dashboard
         {
             var isOver = line.Date < clock.Today;
             var verb = line.Cost is not null ? "is due" : isOver ? "expired" : "expires";
-            yield return new(isOver, $"{line.Name} {verb} {clock.Until(line.Date)}.", line.Impact, line.Action, line.Url);
+            yield return new(isOver, $"{line.Name} {verb} {clock.Until(line.Date)}.", line.Impact, line.Action, line.Url) { Key = $"{line.Name} {verb} {line.Date:O}" };
         }
     }
 }

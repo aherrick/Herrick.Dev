@@ -30,7 +30,7 @@ public sealed class TestApp : IAsyncDisposable
     {
         this.args = args;
         Network = new FakeNetwork(Providers);
-        AzureCli = new(Network);
+        Cli = new(Network);
         app = Build();
     }
 
@@ -38,7 +38,7 @@ public sealed class TestApp : IAsyncDisposable
 
     public FakeProviders Providers { get; } = new();
 
-    public FakeAzureCli AzureCli { get; }
+    public FakeCli Cli { get; }
 
     public TestClock Time { get; } = new();
 
@@ -55,7 +55,7 @@ public sealed class TestApp : IAsyncDisposable
         services.AddSingleton<HttpMessageHandler>(Providers);
         services.AddSingleton<TimeProvider>(Time);
         services.AddSingleton(Network);
-        services.AddSingleton<AzureCli>(AzureCli);
+        services.AddSingleton<Cli>(Cli);
     });
 
     public T Get<T>() => app.Services.GetRequiredService<T>();
@@ -188,35 +188,39 @@ public sealed class FakeProviders : HttpMessageHandler
     }
 }
 
-/// <summary>The Azure CLI, signed in as whoever the test says.</summary>
-public sealed class FakeAzureCli(Network network) : AzureCli(network)
+/// <summary>The Azure and GitHub CLIs, signed in as whoever the test says.</summary>
+public sealed class FakeCli(Network network) : Cli(network)
 {
-    public const string SignedOut = "ERROR: Please run 'az login' to setup account.\r\n";
+    public const string AzureSignedOut = "ERROR: Please run 'az login' to setup account.\r\n";
+    public const string GitHubToken = "gho_token-nobody-should-see";
 
+    /// <summary>Who's signed in to Azure.</summary>
     public string User { get; set; } = "ada@example.com";
 
-    /// <summary>The directory the user is working in.</summary>
+    /// <summary>The directory they're working in.</summary>
     public string Tenant { get; set; } = "example-tenant";
 
-    /// <summary>What it says instead of handing out a token. Signing in clears it.</summary>
+    /// <summary>What a CLI says instead of handing out a token. Signing in clears it.</summary>
     public string Error { get; set; }
 
     public List<string> Commands { get; } = [];
 
-    protected override Task<(bool HasWorked, string Output, string Error)> Start(string arguments, CancellationToken ct)
+    protected override Task<(bool HasWorked, string Output, string Error)> Start(Tool tool, string command, Action<string> hear,
+        CancellationToken ct)
     {
         lock (Commands)
         {
-            Commands.Add(arguments);
+            Commands.Add(command);
         }
-        if (arguments.StartsWith("login"))
+        if (command.Contains("login "))
         {
+            hear?.Invoke("! First copy your one-time code: ABCD-1234");
             Error = null;
-            return Task.FromResult((true, "[]", ""));
+            return Task.FromResult((true, "", ""));
         }
-        // Who's signed in is still known when the sign-in no longer works.
-        return Task.FromResult(arguments.StartsWith("account show") && Error != SignedOut
+        // Who's signed in to Azure is still known when the sign-in no longer works.
+        return Task.FromResult(command.StartsWith("account show") && Error != AzureSignedOut
             ? (true, $$$"""{"tenantId":"{{{Tenant}}}","user":{"name":"{{{User}}}","type":"user"}}""", "")
-            : (Error is null, """{"accessToken":"access"}""", Error));
+            : (Error is null, command.StartsWith("auth token") ? $"{GitHubToken}\n" : """{"accessToken":"access"}""", Error));
     }
 }

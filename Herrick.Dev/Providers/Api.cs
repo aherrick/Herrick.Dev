@@ -57,11 +57,10 @@ public sealed class Api(HttpMessageHandler handler, Network network, TimeProvide
     public async Task<JsonNode> Send(HttpRequestMessage request, CancellationToken ct)
     {
         using var response = await Respond(request, ct);
-        return await Read(response, ct);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 
-    /// <summary>A successful response, for a provider that needs its headers.</summary>
-    public async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken ct)
+    async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken ct)
     {
         HttpResponseMessage response;
         try
@@ -88,9 +87,6 @@ public sealed class Api(HttpMessageHandler handler, Network network, TimeProvide
             throw await Failure(request.RequestUri.Host, response, ct);
         }
     }
-
-    public static async Task<JsonNode> Read(HttpResponseMessage response, CancellationToken ct) =>
-        JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 
     public static HttpRequestMessage Request(HttpMethod method, string url, string token) => new(method, url)
     {
@@ -137,7 +133,7 @@ public sealed class Api(HttpMessageHandler handler, Network network, TimeProvide
         return waits.Count == 0 ? null : waits.Max();
     }
 
-    public static string Header(HttpResponseMessage response, string name) =>
+    static string Header(HttpResponseMessage response, string name) =>
         response.Headers.TryGetValues(name, out var values) ? values.First() : null;
 
     // Every provider words its errors differently: Azure and Google nest them under error, Apple lists them under errors,

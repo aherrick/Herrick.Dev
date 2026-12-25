@@ -87,18 +87,6 @@ public sealed class ConnectionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ChoicesSurviveANewKey()
-    {
-        app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
-        app.Providers.Answer("/user/repos", """[{"id":1,"full_name":"ada/site","html_url":"https://github.com/ada/site","archived":false}]""");
-        app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
-        var id = await app.Connect("github", new() { Secrets = new() { ["Token"] = "github_pat_example" }, Tracked = ["1"] });
-        app.FillIn("GitHub", """{"Token":"github_pat_renewed"}""");
-        await app.SyncAfter(TimeSpan.FromSeconds(15));
-        Assert.Equal(["1"], (await app.Dashboard()).Find(id).Tracked);
-    }
-
-    [Fact]
     public async Task ChangingWhatIsTrackedShowsAtOnce()
     {
         app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
@@ -107,7 +95,7 @@ public sealed class ConnectionTests : IAsyncDisposable
              {"id":2,"full_name":"ada/app","html_url":"https://github.com/ada/app","archived":false}]
             """);
         app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
-        var (id, connections) = (await app.Connect("github", new() { Secrets = new() { ["Token"] = "github_pat_example" } }), app.Get<ConnectionService>());
+        var (id, connections) = (await app.Connect("github", new()), app.Get<ConnectionService>());
         var choices = await connections.Choices((await app.Dashboard()).Find(id), default);
         Assert.Equal(["ada/site", "ada/app"], choices.Select(choice => choice.Name));
         await connections.Track(id, [choices[1].Id], default);

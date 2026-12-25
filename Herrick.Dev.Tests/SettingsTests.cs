@@ -32,9 +32,6 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal("""
             {
               "Port": 7342,
-              "GitHub": {
-                "Token": ""
-              },
               "Apple": {
                 "IssuerId": "",
                 "KeyId": "",
@@ -90,12 +87,12 @@ public sealed class SettingsTests : IAsyncDisposable
     [Fact]
     public async Task WhatTheUserJustTypedSurvivesASaveInTheApp()
     {
-        app.FillIn("GitHub", """{"Token":"github_pat_example"}""");
+        app.FillIn("BrightData", """{"ApiKey":"bright-key"}""");
         app.FillIn("Port", "7400");
         await Connect();
         var settings = new SettingsFile(app.SettingsPath);
-        Assert.Equal(("github_pat_example", Secret, 7400),
-            (settings.Read(app.Provider("github"))["Token"], settings.Read(app.Provider("x"))["BearerToken"], settings.Port));
+        Assert.Equal(("bright-key", Secret, 7400),
+            (settings.Read(app.Provider("brightdata"))["ApiKey"], settings.Read(app.Provider("x"))["BearerToken"], settings.Port));
     }
 
     [Fact]
@@ -111,7 +108,7 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = new SettingsFile(app.SettingsPath);
         Assert.Equal(7400, settings.Port);
         Assert.Equal("example.com\nexample.net", Assert.Single(settings.Read(app.Provider("websites"))).Value);
-        Assert.Empty(settings.Read(app.Provider("github")));
+        Assert.Empty(settings.Read(app.Provider("x")));
     }
 
     [Theory]

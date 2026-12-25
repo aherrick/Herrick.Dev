@@ -49,7 +49,7 @@ public static class Server
         services.AddSingleton<Network>();
         services.AddSingleton<Api>();
         services.AddSingleton<GoogleKey>();
-        services.AddSingleton<AzureCli>();
+        services.AddSingleton<Cli>();
         // The order they're offered in.
         services.AddSingleton<Provider, Azure>();
         services.AddSingleton<Provider, GitHub>();
@@ -63,6 +63,7 @@ public static class Server
         services.AddSingleton<Clock>();
         services.AddSingleton<ConnectionService>();
         services.AddSingleton<DashboardService>();
+        services.AddSingleton<News>();
         services.AddSingleton<SyncService>();
         services.AddSingleton<Worker>();
         services.AddHostedService(provider => provider.GetRequiredService<Worker>());

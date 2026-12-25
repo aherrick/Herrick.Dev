@@ -9,21 +9,22 @@ namespace Herrick.Dev;
 
 /// <summary>
 /// The tray icon. Click it for the dashboard; right-click for the version, the settings, to start with Windows, update or
-/// exit.
+/// exit. It also notifies the user when something new needs attention.
 /// </summary>
 sealed class Tray : ApplicationContext
 {
     readonly Updates updates;
     readonly DashboardService dashboards;
+    readonly News news;
     readonly SynchronizationContext ui;
     readonly NotifyIcon icon;
     readonly string name;
 
-    public Tray(AppOptions options, SettingsFile settings, Updates updates, DashboardService dashboards, SyncService sync)
+    public Tray(AppOptions options, SettingsFile settings, Updates updates, DashboardService dashboards, News news)
     {
-        (this.updates, this.dashboards) = (updates, dashboards);
+        (this.updates, this.dashboards, this.news) = (updates, dashboards, news);
         var menu = new ContextMenuStrip();
-        // Creating the first control installs the UI thread's context. News from the services is posted to it.
+        // Creating the first control installs the UI thread's context. A download's progress is posted to it.
         ui = SynchronizationContext.Current;
         // The version running, which opens the project on GitHub. A copy run from a build has none.
         name = updates.Version is { } running ? $"Herrick.Dev v{running}" : "Herrick.Dev (build)";
@@ -49,21 +50,27 @@ sealed class Tray : ApplicationContext
                 Shell.Open(options.Url);
             }
         };
-        sync.Changed += Summarize;
+        icon.BalloonTipClicked += (_, _) => Shell.Open(options.Url);
+        // By the clock rather than after a sync, as things also expire without one. What several accounts have to say is
+        // then in one notification too, as Windows shows only the last of several.
+        var timer = new System.Windows.Forms.Timer { Interval = 30_000, Enabled = true };
+        timer.Tick += (_, _) => Summarize();
         Summarize();
     }
 
-    // The icon's tip: the version, then how much needs attention.
-    void Summarize() => ui.Post(async _ =>
+    // The icon's tip has the version, then how much needs attention. What's new also gets a notification.
+    async void Summarize()
     {
-        var count = (await dashboards.Load()).Alerts.Count;
-        icon.Text = count switch
+        var alerts = (await dashboards.Load()).Alerts;
+        icon.Text = alerts.Count == 0 ? name : $"{name}\n{Count(alerts)}";
+        var fresh = news.Take(alerts);
+        if (fresh.Count > 0)
         {
-            0 => name,
-            1 => $"{name}\n1 thing needs attention",
-            _ => $"{name}\n{count} things need attention"
-        };
-    }, null);
+            icon.ShowBalloonTip(5000, Count(fresh), string.Join('\n', fresh.Select(alert => alert.Title)), ToolTipIcon.None);
+        }
+    }
+
+    static string Count(List<Alert> alerts) => alerts.Count == 1 ? "1 thing needs attention" : $"{alerts.Count} things need attention";
 
     // Looks for a new version. A notification says when this one is up to date; a new one is offered in a dialog, then
     // downloaded and installed. Installing exits for the installer, which starts the new version.
