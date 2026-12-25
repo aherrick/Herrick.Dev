@@ -122,9 +122,13 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 
     async Task<JsonNode> CostQuery(string url, Access access, object query, string subscription, CancellationToken ct)
     {
+        var request = Api.Request(HttpMethod.Post, url, await Token(access, ct));
+        request.Content = JsonContent.Create(query);
+        // Apps that don't say who they are share one small quota, and others have often used it up.
+        request.Headers.Add("ClientType", "Herrick.Dev");
         try
         {
-            return await api.Post(url, await Token(access, ct), query, ct);
+            return await api.Send(request, ct);
         }
         // The token just listed the subscriptions, so being unauthorized here means the role is missing, not the sign-in.
         catch (ProviderException e) when (e.Problem is Problem.SignIn or Problem.Permission)

@@ -77,6 +77,19 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CostsAreAskedForByName()
+    {
+        string name = null;
+        app.Providers.Answer("CostManagement/query", (request, _) =>
+        {
+            name = Assert.Single(request.Headers.GetValues("ClientType"));
+            return FakeProviders.Json(Costs);
+        });
+        await Connect();
+        Assert.Equal("Herrick.Dev", name);
+    }
+
+    [Fact]
     public async Task AzureRevisingADayReplacesItInsteadOfAddingToIt()
     {
         await Connect();
