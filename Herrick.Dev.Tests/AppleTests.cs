@@ -21,6 +21,9 @@ public sealed class AppleTests : IAsyncDisposable
             {"data":[{"attributes":{"displayName":"Example Inc","certificateType":"IOS_DISTRIBUTION","expirationDate":"2027-01-04T12:00:00Z"}}]}
             """);
         app.Providers.Answer("/v1/profiles", """{"data":[{"attributes":{"name":"Tides store","expirationDate":"2027-06-01T12:00:00Z"}}]}""");
+        app.Providers.Answer("/v1/builds?filter[app]=1&sort=-uploadedDate", """
+            {"data":[{"attributes":{"iconAssetToken":{"templateUrl":"https://example.mzstatic.com/tides.png/{w}x{h}bb.{f}","width":120,"height":120}}}]}
+            """);
         Versions(("1.0", "READY_FOR_DISTRIBUTION"));
     }
 
@@ -114,6 +117,20 @@ public sealed class AppleTests : IAsyncDisposable
         Versions(3, ("1.0", "REPLACED_WITH_NEW_VERSION"), ("1.1", "READY_FOR_DISTRIBUTION"));
         var release = await Release();
         Assert.Equal(("1.1", ReleaseState.RollingOut, "day 3 of 7"), (release.Live, release.State, release.Detail));
+    }
+
+    [Theory]
+    [InlineData(null, "https://example.mzstatic.com/tides.png/64x64bb.png")]
+    // Nothing was uploaded yet, or Apple is still working on it.
+    [InlineData("""{"data":[]}""", null)]
+    [InlineData("""{"data":[{"attributes":{"iconAssetToken":null}}]}""", null)]
+    public async Task TheIconIsTheOneInTheNewestBuild(string builds, string expected)
+    {
+        if (builds is not null)
+        {
+            app.Providers.Answer("/v1/builds", builds);
+        }
+        Assert.Equal(expected, (await Release()).Icon);
     }
 
     [Fact]

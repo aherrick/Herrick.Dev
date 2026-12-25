@@ -24,6 +24,9 @@ public sealed class Clock(TimeProvider time)
         _ => Date(DayOf(at))
     };
 
+    /// <summary>The same with only "yesterday", for where there's little room.</summary>
+    public string Briefly(DateTimeOffset at) => DayOf(at) == Today.AddDays(-1) ? "yesterday" : When(at);
+
     /// <summary>"9:15 AM", with the date unless that's today, for something still to come.</summary>
     public string Soon(DateTimeOffset at) => DayOf(at) > Today ? $"{Date(DayOf(at))}, {Local(at):t}" : $"{Local(at):t}";
 

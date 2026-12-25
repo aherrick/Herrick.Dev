@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
@@ -10,11 +12,42 @@ public sealed class GitHubTests : IAsyncDisposable
 {
     readonly TestApp app = new();
 
+    // Every repository has these workflows. The first ran last, and one that's "never" ran didn't.
+    readonly List<(string Name, string Conclusion)> workflows = [("CI", "SUCCESS")];
+
     public GitHubTests()
     {
         app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
-        app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
+        app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
+        app.Providers.Answer("/actions/workflows", (request, _) =>
+        {
+            var repository = request.RequestUri.Segments[3].TrimEnd('/');
+            return FakeProviders.Json(JsonSerializer.Serialize(new
+            {
+                workflows = workflows.Select((_, index) => new { node_id = $"{repository} {index}", state = "active" })
+                    .Append(new { node_id = "off", state = "disabled_manually" })
+            }));
+        });
+        app.Providers.Answer("api.github.com/graphql", (_, body) =>
+        {
+            var ids = JsonNode.Parse(body)["variables"]["ids"].AsArray();
+            Assert.InRange(ids.Count, 1, 100);
+            return FakeProviders.Json(JsonSerializer.Serialize(new { data = new { nodes = ids.Select(id => LatestRun((string)id)) } }));
+        });
         Repositories(1);
+    }
+
+    object LatestRun(string id)
+    {
+        var (repository, index) = (id.Split(' ')[0], int.Parse(id.Split(' ')[1]));
+        var (name, conclusion) = workflows[index];
+        var run = new
+        {
+            url = $"https://github.com/ada/{repository}/actions/runs/{index}",
+            createdAt = $"2026-12-15T{14 - index:00}:00:00Z",
+            checkSuite = new { conclusion, branch = new { name = "main" } }
+        };
+        return new { id, name, runs = new { nodes = conclusion == "never" ? [] : new[] { run } } };
     }
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
@@ -27,10 +60,6 @@ public sealed class GitHubTests : IAsyncDisposable
             {"id":{{number}},"full_name":"ada/repo-{{number}}","html_url":"https://github.com/ada/repo-{{number}}","archived":{{(number == 2 ? "true" : "false")}},"pushed_at":"2026-12-14T20:00:00Z"}
             """))}]");
     });
-
-    void LatestRun(string conclusion) => app.Providers.Answer("/actions/runs", $$"""
-        {"workflow_runs":[{"name":"CI","head_branch":"main","conclusion":{{(conclusion is null ? "null" : $"\"{conclusion}\"")}},"run_started_at":"2026-12-15T14:00:00Z","html_url":"https://github.com/ada/repo-1/actions/runs/7"}]}
-        """);
 
     async Task<Dashboard> Connect(params List<string> tracked)
     {
@@ -50,7 +79,7 @@ public sealed class GitHubTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("no oauth token found for github.com\n", Problem.SignIn, "no oauth token found for github.com")]
+    [InlineData(FakeCli.GitHubSignedOut, Problem.SignIn, "no oauth token found for github.com")]
     [InlineData("the token for github.com has expired; please run 'gh auth login' to re-authenticate\n", Problem.SignIn,
         "the token for github.com has expired; please run 'gh auth login' to re-authenticate")]
     // What it says while it waits doesn't matter anymore.
@@ -63,12 +92,17 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal((problem, message), (refusal.Problem, refusal.Message));
     }
 
-    [Fact]
-    public async Task SigningInShowsTheCodeGitHubAsksFor()
+    [Theory]
+    // Adds billing to a sign-in that's there, so that it can still do everything else it could.
+    [InlineData(null, "auth refresh --hostname github.com --scopes user")]
+    [InlineData(FakeCli.GitHubSignedOut, "auth login --hostname github.com --web --scopes user")]
+    public async Task SigningInShowsTheCodeGitHubAsksFor(string error, string command)
     {
+        app.Cli.Error = error;
         SignInCode shown = null;
         await app.Provider("github").SignIn(null, code => shown = code, default);
         Assert.Equal(new("ABCD-1234", "https://github.com/login/device"), shown);
+        Assert.Equal(command, app.Cli.Commands[^1]);
     }
 
     [Fact]
@@ -79,7 +113,7 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal(15, repos.Count);
         // The second is archived.
         Assert.Equal(["ada/repo-1", "ada/repo-3"], repos.Take(2).Select(row => row.Item.Name));
-        Assert.Equal(15, app.Providers.Requests.Count(url => url.Contains("/actions/runs")));
+        Assert.Equal(15, app.Providers.Requests.Count(url => url.Contains("/actions/workflows")));
     }
 
     [Theory]
@@ -106,27 +140,104 @@ public sealed class GitHubTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("success", BuildResult.Passed)]
-    [InlineData("failure", BuildResult.Failed)]
-    [InlineData("timed_out", BuildResult.Failed)]
+    [InlineData("SUCCESS", BuildResult.Passed)]
+    [InlineData("FAILURE", BuildResult.Failed)]
+    [InlineData("TIMED_OUT", BuildResult.Failed)]
     [InlineData(null, BuildResult.Running)]
     // Neither passed nor failed, so it can't look healthy.
-    [InlineData("action_required", BuildResult.Other)]
-    [InlineData("cancelled", BuildResult.Other)]
-    public async Task TheLatestBuildIsShownAsItEnded(string conclusion, BuildResult expected)
+    [InlineData("ACTION_REQUIRED", BuildResult.Other)]
+    [InlineData("CANCELLED", BuildResult.Other)]
+    public async Task ABuildIsShownAsItEnded(string conclusion, BuildResult expected)
     {
-        LatestRun(conclusion);
-        var build = Assert.Single((await Connect()).Repos).Item.Build;
-        Assert.Equal((expected, "CI", "main", "https://github.com/ada/repo-1/actions/runs/7"), (build.Result, build.Workflow, build.Branch, build.Url));
+        workflows[0] = ("CI", conclusion);
+        var build = Assert.Single(Assert.Single((await Connect()).Repos).Item.Builds);
+        Assert.Equal((expected, "CI", "main", "https://github.com/ada/repo-1/actions/runs/0"), (build.Result, build.Workflow, build.Branch, build.Url));
     }
 
     [Fact]
-    public async Task AFailedBuildNeedsAttentionForAWeek()
+    public async Task EveryWorkflowShowsItsLatestBuildAndAnyThatFailedNeedsAttentionForAWeek()
     {
-        LatestRun("failure");
-        var alert = Assert.Single((await Connect()).Alerts);
-        Assert.Equal(("The latest build of ada/repo-1 failed.", "CI on main, 9:00 AM.", "Open build"), (alert.Title, alert.Detail, alert.Action));
+        workflows.AddRange([("Release", "FAILURE"), ("Unused", "never"), ("Nightly", "FAILURE")]);
+        var dashboard = await Connect();
+        Assert.Equal(["CI Passed", "Release Failed", "Nightly Failed"],
+            Assert.Single(dashboard.Repos).Item.Builds.Select(build => $"{build.Workflow} {build.Result}"));
+        Assert.Equal(["Release failed in ada/repo-1.", "Nightly failed in ada/repo-1."], dashboard.Alerts.Select(alert => alert.Title));
+        Assert.Equal(("Its latest run on main was 8:00 AM.", "Open build", "https://github.com/ada/repo-1/actions/runs/1"),
+            (dashboard.Alerts[0].Detail, dashboard.Alerts[0].Action, dashboard.Alerts[0].Url));
         Assert.Empty((await app.SyncAfter(TimeSpan.FromDays(8))).Alerts);
+    }
+
+    [Fact]
+    public async Task ManyWorkflowsAreAskedAboutAHundredAtATime()
+    {
+        Repositories(16);
+        workflows.AddRange(Enumerable.Range(1, 9).Select(number => ($"Workflow {number}", "SUCCESS")));
+        Assert.Equal(Enumerable.Repeat(10, 15), (await Connect()).Repos.Select(row => row.Item.Builds.Count));
+        Assert.Equal(2, app.Providers.Requests.Count(url => url.Contains("/graphql")));
+    }
+
+    [Fact]
+    public async Task ARepositoryThatHidesItsBuildsIsUnknown()
+    {
+        Repositories(3);
+        app.Providers.Answer("/repo-3/actions/workflows", """{"message":"Not Found"}""", HttpStatusCode.NotFound);
+        var dashboard = await Connect();
+        Assert.Equal(["ada/repo-1 Passed", "ada/repo-3 Unknown"], dashboard.Repos.Select(row => $"{row.Item.Name} {Assert.Single(row.Item.Builds).Result}"));
+        Assert.Empty(dashboard.Alerts);
+    }
+
+    [Fact]
+    public async Task GitHubBeingBusyPassesByItself()
+    {
+        await Connect();
+        app.Providers.Answer("api.github.com/graphql", """{"data":null,"errors":[{"message":"Something went wrong while executing your query."}]}""");
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
+        var snapshot = Builds(dashboard);
+        Assert.Equal((Problem.Temporary, "Something went wrong while executing your query."), (snapshot.Problem, snapshot.Error));
+        Assert.Empty(dashboard.Alerts);
+        Assert.Single(dashboard.Repos);
+    }
+
+    static Snapshot Builds(Dashboard dashboard) => dashboard.Connections[0].Snapshots.Single(snapshot => snapshot.Source == "builds");
+
+    [Fact]
+    public async Task WhatGitHubChargesIsInTheTotalWithoutWhatAPlanIncludes()
+    {
+        app.Providers.Answer("/users/ada/settings/billing/usage?year=2026&month=12", """
+            {"usageItems":[
+              {"date":"2026-12-02T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":3.5,"discountAmount":1.5,"netAmount":2,"repositoryName":"ada/site"},
+              {"date":"2026-12-14T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":1,"discountAmount":0,"netAmount":1,"repositoryName":"ada/site"},
+              {"date":"2026-12-14T00:00:00Z","product":"actions","sku":"Actions Windows","grossAmount":9,"discountAmount":9,"netAmount":0,"repositoryName":"ada/app"},
+              {"date":"2026-12-14T00:00:00Z","product":"copilot","sku":"Copilot Premium Request","grossAmount":4.4,"discountAmount":0,"netAmount":4.4}]}
+            """);
+        app.Providers.Answer("/users/ada/settings/billing/usage?year=2026&month=11", """
+            {"usageItems":[{"date":"2026-11-30T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":5,"discountAmount":0,"netAmount":5,"repositoryName":"ada/site"}]}
+            """);
+        var dashboard = await Connect();
+        Assert.Equal("$7.40", Assert.Single(dashboard.Total).ToString());
+        Assert.Equal(["Copilot Premium Request $4.40", "site (Actions Linux) $3.00"],
+            Assert.Single(dashboard.Spending).Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
+        var costs = (await app.Get<DashboardService>().LoadHistory(dashboard.Connections[0].Id)).Costs;
+        Assert.Equal(["$4.40 $0.00", "$3.00 $5.00"], costs.Select(cost => $"{cost.ThisMonth} {cost.LastMonth}"));
+    }
+
+    [Fact]
+    public async Task BillingWaitsForTheUsersOk()
+    {
+        app.Providers.Answer("/settings/billing/usage", """{"message":"Not Found"}""", HttpStatusCode.NotFound);
+        var dashboard = await Connect();
+        var id = dashboard.Connections[0].Id;
+        var alert = Assert.Single(dashboard.Alerts);
+        Assert.Equal(("GitHub spending has never synced.", "Builds are current. GitHub asks for your OK before it shows what you pay."), (alert.Title, alert.Detail));
+        Assert.Equal(("Reconnect GitHub", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
+        Assert.Null(dashboard.Total);
+
+        app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
+        var (connections, access) = (app.Get<ConnectionService>(), new Access { Settings = dashboard.Connections[0].Settings });
+        await connections.Reconnect(id, await connections.Verify(app.Provider("github"), access, default), access, default);
+        dashboard = await app.Dashboard();
+        Assert.Empty(dashboard.Alerts);
+        Assert.Empty(dashboard.Total);
     }
 
     [Fact]
@@ -134,15 +245,15 @@ public sealed class GitHubTests : IAsyncDisposable
     {
         Repositories(5);
         Assert.Equal("ada/repo-4", Assert.Single((await Connect("4")).Repos).Item.Name);
-        Assert.Single(app.Providers.Requests, url => url.Contains("/actions/runs"));
+        Assert.Single(app.Providers.Requests, url => url.Contains("/actions/workflows"));
     }
 
     [Fact]
     public async Task ASignInThatCannotSeeBuildsNeedsAccess()
     {
-        app.Providers.Answer("/actions/runs", """{"message":"Resource not accessible"}""", HttpStatusCode.Forbidden);
+        app.Providers.Answer("/actions/workflows", """{"message":"Resource not accessible"}""", HttpStatusCode.Forbidden);
         var alert = Assert.Single((await Connect()).Alerts);
-        Assert.Equal(("GitHub builds have never synced.", "Your account needs read access to the repositories and their Actions.", "Check permissions"),
+        Assert.Equal(("GitHub builds have never synced.", "Spending is current. Your account needs read access to the repositories and their Actions.", "Check permissions"),
             (alert.Title, alert.Detail, alert.Action));
     }
 
@@ -152,7 +263,7 @@ public sealed class GitHubTests : IAsyncDisposable
         await Connect();
         app.Providers.Answer("api.github.com", """{"message":"Bad credentials"}""", HttpStatusCode.Unauthorized);
         var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts);
-        Assert.Equal(("GitHub needs you to sign in again.", "GitHub: Builds stopped updating after 10:00 AM.", "Reconnect GitHub"),
+        Assert.Equal(("GitHub needs you to sign in again.", "GitHub: Builds and spending stopped updating after 10:00 AM.", "Reconnect GitHub"),
             (alert.Title, alert.Detail, alert.Action));
     }
 
@@ -168,7 +279,7 @@ public sealed class GitHubTests : IAsyncDisposable
             return response;
         });
         var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
-        var snapshot = Assert.Single(dashboard.Connections[0].Snapshots);
+        var snapshot = Builds(dashboard);
         // It isn't missing access, though the answer has the same status.
         Assert.Equal((Problem.Temporary, app.Time.Now.AddMinutes(40)), (snapshot.Problem, snapshot.NextAttemptAt));
         Assert.Single(dashboard.Repos);

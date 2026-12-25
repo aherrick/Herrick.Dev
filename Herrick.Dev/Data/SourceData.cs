@@ -50,8 +50,9 @@ public enum ReleaseState
 /// <summary>An app in one store: the version people can get, and the one on its way, if any.</summary>
 /// <param name="State">Where the next version is, or the live one when there's no next.</param>
 /// <param name="Detail">What the state alone doesn't say, such as "day 3 of 7".</param>
+/// <param name="Icon">Its address, or null when the store doesn't give one.</param>
 public sealed record AppRelease(string Id, string Name, string Store, string Live, string Next, ReleaseState State,
-    string Detail, string Url);
+    string Detail, string Url, string Icon = null);
 
 /// <param name="Problem">Why visitors can't use the site, or null when it's up.</param>
 /// <param name="CertificateExpires">Null for a site without HTTPS, or one that didn't get as far as a certificate.</param>
@@ -63,7 +64,6 @@ public sealed record SiteCheck(string Url, string Problem, DateTimeOffset? Certi
 
 public enum BuildResult
 {
-    None,
     Passed,
     Failed,
     Running,
@@ -73,9 +73,14 @@ public enum BuildResult
     Unknown
 }
 
-public sealed record Repo(string Name, string Url, DateTimeOffset? PushedAt, Build Build);
+public sealed record Repo(string Name, string Url, DateTimeOffset? PushedAt)
+{
+    /// <summary>The latest one of each workflow that has run, the newest first.</summary>
+    public List<Build> Builds { get; init; } = [];
+}
 
 /// <param name="Conclusion">GitHub's own word for how it ended.</param>
+/// <param name="Branch">Null when it's gone.</param>
 public sealed record Build(BuildResult Result, string Conclusion = null, string Workflow = null, string Branch = null,
     DateTimeOffset? At = null, string Url = null);
 
@@ -93,7 +98,12 @@ public enum RenewalKind
 /// <param name="Registrar">Who a domain is registered with.</param>
 public sealed record Renewal(string Name, RenewalKind Kind, DateTimeOffset Expires, string Url, string Registrar = null);
 
-public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency);
+public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency)
+{
+    /// <summary>"shop (Azure App Service)", from a path that ends in shop. What isn't for anything in particular has no path.</summary>
+    public static string For(string path, string service) =>
+        string.IsNullOrEmpty(path) ? service : $"{path.Split('/')[^1]} ({service})";
+}
 
 public sealed record Money(decimal Amount, string Currency)
 {

@@ -29,9 +29,17 @@ public sealed record Alert(bool IsCritical, string Title, string Detail, string 
     public Func<Connection, Source, bool> Retry { get; init; }
 }
 
+/// <summary>Something that was paid for, such as a resource or a product.</summary>
+public sealed record Charge(string Item, Money Amount);
+
 /// <param name="Amounts">Null when this month's charges aren't known, and empty when there are none yet.</param>
 /// <param name="Missing">What the figure leaves out, or null when it's complete.</param>
-public sealed record SpendingLine(string Name, List<Money> Amounts, string Missing);
+/// <param name="Url">The page with everything about it.</param>
+public sealed record SpendingLine(string Name, List<Money> Amounts, string Missing, string Url)
+{
+    /// <summary>What it's made of, the most expensive first. Empty when that isn't known.</summary>
+    public List<Charge> Charges { get; init; } = [];
+}
 
 public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow);
 
@@ -191,46 +199,56 @@ public sealed class Dashboard
             }
         }
 
-        var added = Money.Total(Entries.Where(entry => entry.Amount is not null)
-            .Select(entry => new Money(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency))
-            .Where(money => money.Amount != 0));
+        var added = Entries.Where(entry => entry.Amount is not null)
+            .Select(entry => (Item: entry.Name, Amount: new Money(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency)))
+            .Where(charge => charge.Amount.Amount != 0).ToList();
         if (added.Count > 0)
         {
-            lines.Add(new("Added by hand", added, null));
+            lines.Add(Line("Added by hand", added, null, "/expenses"));
         }
         return lines;
+    }
+
+    static SpendingLine Line(string name, IEnumerable<(string Item, Money Amount)> charges, string missing, string url)
+    {
+        List<Charge> all = [.. charges.GroupBy(charge => (charge.Item, charge.Amount.Currency))
+            .Select(group => new Charge(group.Key.Item, new(group.Sum(charge => charge.Amount.Amount), group.Key.Currency)))
+            .OrderByDescending(charge => charge.Amount.Amount)];
+        return new(name, Money.Total(all.Select(charge => charge.Amount)), missing, url) { Charges = all };
     }
 
     // What the provider says it charged.
     SpendingLine Charged(Connection connection, Source source, List<DailyCost> costs)
     {
-        var name = ProviderOf(connection).Name;
+        var (name, page) = (ProviderOf(connection).Name, PageOf(connection));
         var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == source.Id);
         if (feed is null)
         {
             var setting = Array.Find(ProviderOf(connection).Fields, field => field.Key == source.Setting);
-            return new(name, null, $"needs a {setting.Label.ToLowerInvariant()}");
+            return new(name, null, $"needs a {setting.Label.ToLowerInvariant()}", page);
         }
         return MissingFrom(feed) is { } reason
-            ? new(name, null, reason)
-            : new(name, Money.Total(costs.Where(cost => cost.ConnectionId == connection.Id).Select(cost => new Money(cost.Amount, cost.Currency))),
-                Since(feed));
+            ? new(name, null, reason, page)
+            : Line(name, costs.Where(cost => cost.ConnectionId == connection.Id).Select(cost => (cost.Item, new Money(cost.Amount, cost.Currency))),
+                Since(feed), page);
     }
 
     // What went out of a prepaid balance. When it rises, credit was bought, and that isn't spending yet.
     SpendingLine Used(Connection connection, List<BalanceReading> balances)
     {
-        var name = ProviderOf(connection).Name;
+        var (name, page) = (ProviderOf(connection).Name, PageOf(connection));
         var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == Source.Balance);
         if (MissingFrom(feed) is { } reason)
         {
-            return new(name, null, reason);
+            return new(name, null, reason, page);
         }
         var readings = balances.Where(reading => reading.ConnectionId == connection.Id).OrderBy(reading => reading.At).ToList();
         var used = readings.Zip(readings.Skip(1), (before, after) => Math.Max(0, before.Amount - after.Amount)).Sum();
         var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
-        return new(name, [new(used, readings[0].Currency)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"));
+        return new(name, [new(used, readings[0].Currency)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page);
     }
+
+    static string PageOf(Connection connection) => $"/connections/{connection.Id}";
 
     // Why nothing is known about this month, or null when something is.
     string MissingFrom(Feed feed) => feed.IsUnknown ? "never synced"
@@ -264,7 +282,7 @@ public sealed class Dashboard
     IEnumerable<Alert> ConnectionAlerts(Connection connection)
     {
         var provider = ProviderOf(connection);
-        var page = $"/connections/{connection.Id}";
+        var page = PageOf(connection);
         var all = feeds.FindAll(feed => feed.Connection == connection);
         var failing = all.FindAll(feed => feed.HasProblem);
         if (failing.Exists(feed => feed.Snapshot.Problem == Problem.SignIn))
@@ -279,16 +297,19 @@ public sealed class Dashboard
         var working = all.FindAll(feed => !feed.HasProblem && !feed.IsUnknown);
         var rest = working.Count == 0 ? "" : $"{Names(working)} {(working.Count > 1 ? "are" : working[0].Source.Are)} current. ";
         // One that never synced has nothing to show in the meantime, so it's worth a look whatever the reason.
-        foreach (var feed in failing.Where(feed => feed.Snapshot.Problem is Problem.Permission or Problem.Setup
+        foreach (var feed in failing.Where(feed => feed.Snapshot.Problem is Problem.Permission or Problem.Consent or Problem.Setup
             || (feed.IsUnknown && feed.Snapshot.Problem == Problem.Temporary)))
         {
             var title = feed.IsUnknown
                 ? $"{provider.Name} {feed.Source.Name} {Have([feed])} never synced."
                 : $"{provider.Name} {feed.Source.Name} last updated {clock.When(feed.Snapshot.SucceededAt.Value)}.";
-            var (detail, action) = feed.Snapshot.Problem == Problem.Permission
-                ? ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions")
-                : (rest + feed.Snapshot.Error, "Check connection");
-            yield return new(false, title, detail, action, page) { Key = $"{provider.Name} {feed.Source.Name}" };
+            var (detail, action, url) = feed.Snapshot.Problem switch
+            {
+                Problem.Permission => ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions", page),
+                Problem.Consent => (rest + feed.Snapshot.Error, provider.Replace, $"{page}/reconnect"),
+                _ => (rest + feed.Snapshot.Error, "Check connection", page)
+            };
+            yield return new(false, title, detail, action, url) { Key = $"{provider.Name} {feed.Source.Name}" };
         }
 
         // A first failure is retried within a minute, so only one that lasts is worth mentioning.
@@ -352,14 +373,10 @@ public sealed class Dashboard
     }
 
     // An older failure has been seen, or is in a repository nobody builds anymore.
-    IEnumerable<Alert> BuildAlerts(Row<Repo> row)
-    {
-        if (row.Item.Build is { Result: BuildResult.Failed, At: { } at } build && clock.DayOf(at) >= clock.Today.AddDays(-Week))
-        {
-            yield return new(false, $"The latest build of {row.Item.Name} failed.", $"{build.Workflow} on {build.Branch}, {clock.When(at)}.",
-                "Open build", build.Url);
-        }
-    }
+    IEnumerable<Alert> BuildAlerts(Row<Repo> row) => row.Item.Builds
+        .Where(build => build.Result == BuildResult.Failed && clock.DayOf(build.At.Value) >= clock.Today.AddDays(-Week))
+        .Select(build => new Alert(false, $"{build.Workflow} failed in {row.Item.Name}.",
+            $"{(build.Branch is null ? "Its latest run" : $"Its latest run on {build.Branch}")} was {clock.When(build.At.Value)}.", "Open build", build.Url));
 
     IEnumerable<Alert> RenewalAlerts(RenewalLine line)
     {

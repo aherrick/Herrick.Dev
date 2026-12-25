@@ -153,7 +153,7 @@ public sealed class FakeProviders : HttpMessageHandler
 {
     // Everything else the app sends has to be a GET. These only read, too.
     static readonly string[] ReadingPosts =
-        ["oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json"];
+        ["oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json", "api.github.com/graphql"];
 
     readonly List<(string Part, Func<HttpRequestMessage, string, HttpResponseMessage> Answer)> answers = [];
 
@@ -192,6 +192,7 @@ public sealed class FakeProviders : HttpMessageHandler
 public sealed class FakeCli(Network network) : Cli(network)
 {
     public const string AzureSignedOut = "ERROR: Please run 'az login' to setup account.\r\n";
+    public const string GitHubSignedOut = "no oauth token found for github.com\n";
     public const string GitHubToken = "gho_token-nobody-should-see";
 
     /// <summary>Who's signed in to Azure.</summary>
@@ -212,7 +213,11 @@ public sealed class FakeCli(Network network) : Cli(network)
         {
             Commands.Add(command);
         }
-        if (command.Contains("login "))
+        if (command.StartsWith("auth refresh") && Error == GitHubSignedOut)
+        {
+            return Task.FromResult((false, "", "not logged in to any hosts. Use 'gh auth login' to authenticate with a host\n"));
+        }
+        if (command.Contains("login ") || command.StartsWith("auth refresh"))
         {
             hear?.Invoke("! First copy your one-time code: ABCD-1234");
             Error = null;

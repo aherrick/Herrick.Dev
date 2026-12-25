@@ -15,7 +15,7 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 
     public override string Name => "Azure";
 
-    public override string Shows => "Month-to-date spending and everything that's running";
+    public override string Shows => "Month-to-date spending by resource, and everything that's running";
 
     public override string SetupUrl => "https://learn.microsoft.com/cli/azure/install-azure-cli-windows";
 
@@ -95,7 +95,7 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
             {
                 granularity = "Daily",
                 aggregation = new { totalCost = new { name = "Cost", function = "Sum" } },
-                grouping = new[] { new { type = "Dimension", name = "ResourceGroupName" } }
+                grouping = new[] { new { type = "Dimension", name = "ResourceId" }, new { type = "Dimension", name = "ServiceName" } }
             }
         };
 
@@ -107,12 +107,13 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
             {
                 var page = (await CostQuery(url, access, query, subscription.Name, ct))["properties"];
                 var columns = page["columns"].AsArray().Select(column => (string)column["name"]).ToList();
-                var (date, currency) = (columns.IndexOf("UsageDate"), columns.IndexOf("Currency"));
-                var group = columns.FindIndex(name => name.StartsWith("ResourceGroup"));
+                var (date, resource, service, currency) = (columns.IndexOf("UsageDate"), columns.IndexOf("ResourceId"),
+                    columns.IndexOf("ServiceName"), columns.IndexOf("Currency"));
                 var amount = columns.FindIndex(name => name.Contains("Cost"));
-                costs.AddRange(page["rows"].AsArray().Select(row => new Cost(
+                // Most of what's running is free, and has a row for every day all the same.
+                costs.AddRange(page["rows"].AsArray().Where(row => (decimal)row[amount] != 0).Select(row => new Cost(
                     DateOnly.ParseExact(row[date].ToString(), "yyyyMMdd", CultureInfo.InvariantCulture),
-                    (string)row[group] is { Length: > 0 } name ? name : subscription.Name, (decimal)row[amount], (string)row[currency])));
+                    Cost.For((string)row[resource], (string)row[service]), (decimal)row[amount], (string)row[currency])));
                 url = (string)page["nextLink"];
             }
         }

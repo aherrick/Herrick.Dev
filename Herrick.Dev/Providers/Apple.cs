@@ -62,22 +62,33 @@ public sealed class Apple(Api api, TimeProvider time) : Provider
         var (id, name) = ((string)app["id"], (string)app["attributes"]["name"]);
         var url = $"https://appstoreconnect.apple.com/apps/{id}/distribution";
         var answer = await Get($"/v1/apps/{id}/appStoreVersions?include=appStoreVersionPhasedRelease&limit=50", access, ct);
+        var icon = await Icon(id, access, ct);
         var platforms = answer["data"].AsArray().GroupBy(version => (string)version["attributes"]["platform"]).ToList();
         if (platforms.Count == 0)
         {
-            return [new(id, name, "App Store", null, null, ReleaseState.None, null, url)];
+            return [new(id, name, "App Store", null, null, ReleaseState.None, null, url, icon)];
         }
-        return [.. platforms.Select(versions => Release(id, name, url, versions, answer["included"]?.AsArray() ?? []))];
+        return [.. platforms.Select(versions => Release(id, name, url, icon, versions, answer["included"]?.AsArray() ?? []))];
     }
 
-    static AppRelease Release(string id, string name, string url, IGrouping<string, JsonNode> versions, JsonArray included)
+    // The one in the newest build, as the App Store only has those of apps that are live. Apple gives an address to fill in
+    // the size and format in.
+    async Task<string> Icon(string app, Access access, CancellationToken ct)
+    {
+        var builds = await Get($"/v1/builds?filter[app]={app}&sort=-uploadedDate&limit=1&fields[builds]=iconAssetToken", access, ct);
+        return builds["data"].AsArray() is [{ } build]
+            ? ((string)build["attributes"]["iconAssetToken"]?["templateUrl"])?.Replace("{w}x{h}", "64x64").Replace("{f}", "png")
+            : null;
+    }
+
+    static AppRelease Release(string id, string name, string url, string icon, IGrouping<string, JsonNode> versions, JsonArray included)
     {
         var newest = versions.OrderByDescending(version => (DateTimeOffset?)version["attributes"]["createdDate"]).ToList();
         var live = newest.Find(version => State(version) is ReleaseState.Live or ReleaseState.Removed);
         // Replaced versions have no state here, and one older than the live version was abandoned.
         var next = newest.TakeWhile(version => version != live).FirstOrDefault(version => State(version) != ReleaseState.None);
         var (state, detail) = next is null ? Rollout(live, included) : (State(next), null);
-        return new(id, name, Store(versions.Key), Version(live), Version(next), state, detail, url);
+        return new(id, name, Store(versions.Key), Version(live), Version(next), state, detail, url, icon);
     }
 
     static string Version(JsonNode version) => (string)version?["attributes"]["versionString"];

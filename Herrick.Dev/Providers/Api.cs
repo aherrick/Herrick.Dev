@@ -14,6 +14,8 @@ public enum Problem
     SignIn,
     /// <summary>The credential works, but isn't allowed to read this.</summary>
     Permission,
+    /// <summary>The sign-in works, but was never given this. The user can allow it by signing in once more.</summary>
+    Consent,
     /// <summary>An outage, a timeout or a rate limit. It's retried.</summary>
     Temporary,
     /// <summary>This PC has no internet connection. It's retried too, but it isn't the provider's fault.</summary>

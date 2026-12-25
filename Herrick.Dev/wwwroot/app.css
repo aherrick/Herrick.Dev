@@ -29,10 +29,12 @@ code { overflow-wrap: anywhere; }
 .small { font-size: 12px; }
 .aside { margin-left: 6px; }
 .logo { width: 1.4em; height: 1.4em; margin-right: .6em; vertical-align: -.35em; fill: currentColor; }
+img.logo { border-radius: 22%; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }
 main { max-width: 1120px; margin: 0 auto; padding: 20px 24px 48px; }
+header > button { margin-left: auto; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; text-decoration: none; }
 nav { display: flex; gap: 4px; }
 nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--ink-2); }
@@ -92,7 +94,7 @@ form p { margin-top: 4px; }
 .alerts { list-style: none; padding: 0; }
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
 
-/* Fits 15 repositories, and cuts a longer list halfway through a row so that it's clear there's more. */
+/* Cuts a long list off halfway through a row, so that it's clear there's more. */
 .table-wrap { overflow: auto; max-height: 640px; margin-bottom: 12px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
@@ -103,7 +105,13 @@ tbody th { font-weight: 500; }
 td.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
 .figures { width: auto; min-width: min(420px, 100%); }
-.figures th:not(:first-child), .figures td { text-align: right; padding-left: 24px; }
+.figures th:not(:first-child), .figures td:last-child { text-align: right; padding-left: 24px; }
+/* What makes up the amount above it. */
+.part > td { padding-top: 0; color: var(--ink-2); }
+.part > td:first-child { padding-left: 16px; white-space: normal; overflow-wrap: anywhere; }
+tr:has(+ .part) > * { border-bottom: 0; }
+.builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+td:has(> .builds) { width: 100%; }
 .cap::first-letter, .cap > .state > :last-child::first-letter { text-transform: uppercase; }
 
 .tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 12px; }
@@ -116,5 +124,6 @@ summary { cursor: pointer; color: var(--ink-2); }
 
 @media (max-width: 640px) {
     header, main { padding-left: 16px; padding-right: 16px; }
+    nav { order: 1; width: 100%; }
     .alerts li { flex-direction: column; align-items: flex-start; }
 }

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
@@ -5,25 +7,35 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>
-/// The most recently pushed repositories, with the latest GitHub Actions run of each, read with the GitHub CLI's sign-in.
+/// The most recently pushed repositories with the latest GitHub Actions run of each workflow, and what GitHub charges, read
+/// with the GitHub CLI's sign-in.
 /// </summary>
-public sealed partial class GitHub(Api api, Cli cli) : Provider
+public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provider
 {
     const int Shown = 15;
     const int PageSize = 100;
+
+    // One request for a hundred workflows. GitHub's other API takes one for each.
+    const string LatestRuns = """
+        query($ids: [ID!]!) {
+          nodes(ids: $ids) {
+            ... on Workflow { id name runs(first: 1) { nodes { url createdAt checkSuite { conclusion branch { name } } } } }
+          }
+        }
+        """;
 
     public override string Id => "github";
 
     public override string Name => "GitHub";
 
-    public override string Shows => $"Last push and latest build for your {Shown} most active repositories";
+    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, and month-to-date charges";
 
     public override string SetupUrl => "https://cli.github.com";
 
     public override string[] Steps =>
     [
         "Install the GitHub CLI, GitHub's free command-line tool, unless you have it already.",
-        "If it isn't signed in on this PC yet, continuing gives you a code to enter on GitHub's page."
+        "If it isn't signed in on this PC yet, or can't see your billing, you get a code to enter on GitHub's page."
     ];
 
     public override string Charges => "Free.";
@@ -34,7 +46,8 @@ public sealed partial class GitHub(Api api, Cli cli) : Provider
 
     public override Source[] Sources =>
     [
-        new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to the repositories and their Actions", Builds)
+        new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to the repositories and their Actions", Builds),
+        new(Source.Spending, "spending", Section.Spending, TimeSpan.FromDays(1), "access to billing, which GitHub asks you for once", Spending)
     ];
 
     public override string ManageUrl => "https://github.com/settings/applications";
@@ -45,14 +58,27 @@ public sealed partial class GitHub(Api api, Cli cli) : Provider
 
     public override string Replace => "Reconnect GitHub";
 
-    public override Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct) =>
-        cli.SignIn(Tool, "auth login --hostname github.com --web", line =>
+    // Billing is part of "user", which the CLI doesn't ask for by itself.
+    public override async Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct)
+    {
+        void Hear(string line)
         {
             if (OneTimeCode().Match(line) is { Success: true } code)
             {
                 show(new(code.Value, "https://github.com/login/device"));
             }
-        }, ct);
+        }
+
+        try
+        {
+            // Adds to what the sign-in may do already. A new one would take that from the user's other tools.
+            await cli.SignIn(Tool, "auth refresh --hostname github.com --scopes user", Hear, ct);
+        }
+        catch (ProviderException e) when (e.Problem == Problem.SignIn)
+        {
+            await cli.SignIn(Tool, "auth login --hostname github.com --web --scopes user", Hear, ct);
+        }
+    }
 
     [GeneratedRegex("[0-9A-Z]{4}-[0-9A-Z]{4}")]
     private static partial Regex OneTimeCode();
@@ -68,14 +94,23 @@ public sealed partial class GitHub(Api api, Cli cli) : Provider
 
     async Task<SourceData> Builds(Access access, CancellationToken ct)
     {
-        var repositories = await Repositories(access, access.Tracks, Shown, ct);
-        var repos = await Task.WhenAll(repositories.Take(Shown).Select(repo => WithBuild(repo, access, ct)));
+        var repositories = (await Repositories(access, access.Tracks, Shown, ct)).Take(Shown).ToList();
+        var workflows = await Task.WhenAll(repositories.Select(repo => Workflows((string)repo["full_name"], access, ct)));
         // One repository can hide its builds. When they all do, it's the sign-in that lacks access.
-        if (repos.Length > 0 && repos.All(repo => repo.Build.Result == BuildResult.Unknown))
+        if (workflows.Length > 0 && Array.TrueForAll(workflows, ids => ids is null))
         {
             throw new ProviderException(Problem.Permission, "The sign-in can see repositories but not their Actions runs.");
         }
-        return new() { Repos = [.. repos] };
+        var builds = await LatestBuilds(workflows.SelectMany(ids => ids ?? []), access, ct);
+        return new()
+        {
+            Repos = [.. repositories.Zip(workflows, (repo, ids) =>
+                new Repo((string)repo["full_name"], (string)repo["html_url"], (DateTimeOffset?)repo["pushed_at"])
+                {
+                    Builds = ids is null ? [new(BuildResult.Unknown)]
+                        : [.. ids.Where(builds.ContainsKey).Select(id => builds[id]).OrderByDescending(build => build.At)]
+                })]
+        };
     }
 
     // The most recently pushed come first, so it stops asking for more once there are enough.
@@ -94,26 +129,45 @@ public sealed partial class GitHub(Api api, Cli cli) : Provider
         return repositories;
     }
 
-    async Task<Repo> WithBuild(JsonNode repo, Access access, CancellationToken ct) => new((string)repo["full_name"],
-        (string)repo["html_url"], (DateTimeOffset?)repo["pushed_at"], await LatestBuild((string)repo["full_name"], access, ct));
-
-    async Task<Build> LatestBuild(string repository, Access access, CancellationToken ct)
+    // The IDs of those that are turned on, or null when the repository hides them.
+    async Task<List<string>> Workflows(string repository, Access access, CancellationToken ct)
     {
-        JsonNode runs;
         try
         {
-            runs = await Get($"/repos/{repository}/actions/runs?per_page=1", access, ct);
+            var answer = await Get($"/repos/{repository}/actions/workflows?per_page={PageSize}", access, ct);
+            return [.. answer["workflows"].AsArray().Where(workflow => (string)workflow["state"] == "active")
+                .Select(workflow => (string)workflow["node_id"])];
         }
         catch (ProviderException e) when (e.Problem is Problem.Permission or Problem.Setup)
         {
-            return new(BuildResult.Unknown);
+            return null;
         }
+    }
 
-        if (runs["workflow_runs"].AsArray() is not [{ } run, ..])
+    // By the ID of the workflow. One that never ran isn't there.
+    async Task<Dictionary<string, Build>> LatestBuilds(IEnumerable<string> workflows, Access access, CancellationToken ct)
+    {
+        var builds = new Dictionary<string, Build>();
+        foreach (var ids in workflows.Chunk(PageSize))
         {
-            return new(BuildResult.None);
+            var answer = await api.Post("https://api.github.com/graphql", access.Token, new { query = LatestRuns, variables = new { ids } }, ct);
+            // This API answers 200 even when it's busy, and says so inside.
+            var found = answer["data"]?["nodes"] ?? throw new ProviderException(Problem.Temporary, (string)answer["errors"][0]["message"]);
+            foreach (var workflow in found.AsArray())
+            {
+                if (workflow?["runs"]["nodes"].AsArray() is [{ } run])
+                {
+                    builds.Add((string)workflow["id"], Latest((string)workflow["name"], run));
+                }
+            }
         }
-        var conclusion = (string)run["conclusion"];
+        return builds;
+    }
+
+    static Build Latest(string workflow, JsonNode run)
+    {
+        var suite = run["checkSuite"];
+        var conclusion = ((string)suite["conclusion"])?.ToLowerInvariant();
         var result = conclusion switch
         {
             null => BuildResult.Running,
@@ -121,8 +175,31 @@ public sealed partial class GitHub(Api api, Cli cli) : Provider
             "failure" or "timed_out" or "startup_failure" => BuildResult.Failed,
             _ => BuildResult.Other
         };
-        return new(result, conclusion, (string)run["name"], (string)run["head_branch"], (DateTimeOffset?)run["run_started_at"],
-            (string)run["html_url"]);
+        return new(result, conclusion, workflow, (string)suite["branch"]?["name"], (DateTimeOffset)run["createdAt"], (string)run["url"]);
+    }
+
+    // From the start of last month, as GitHub adds to a day after it's over. What a plan includes is already taken off.
+    async Task<SourceData> Spending(Access access, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
+        var costs = new List<Cost>();
+        try
+        {
+            foreach (var month in new[] { since, since.AddMonths(1) })
+            {
+                var usage = await Get($"/users/{access.Settings["Login"]}/settings/billing/usage?year={month.Year}&month={month.Month}", access, ct);
+                costs.AddRange(usage["usageItems"].AsArray().Where(item => (decimal)item["netAmount"] != 0).Select(item => new Cost(
+                    DateOnly.ParseExact(((string)item["date"])[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    Cost.For((string)item["repositoryName"], (string)item["sku"]), (decimal)item["netAmount"], "USD")));
+            }
+        }
+        // It hides what a sign-in may not see.
+        catch (ProviderException e) when (e.Status == HttpStatusCode.NotFound)
+        {
+            throw new ProviderException(Problem.Consent, "GitHub asks for your OK before it shows what you pay.");
+        }
+        return new() { Costs = costs, CostsSince = since };
     }
 
     async Task<JsonNode> Get(string path, Access access, CancellationToken ct)

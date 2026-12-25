@@ -9,8 +9,12 @@ public sealed class AzureTests : IAsyncDisposable
     const string Expired = "ERROR: AADSTS700082: The refresh token has expired due to inactivity.\r\nTrace ID: 1\r\naz logout\r\naz login\r\n";
     const string Costs = """
         {"properties":{"nextLink":null,
-          "columns":[{"name":"Cost"},{"name":"UsageDate"},{"name":"ResourceGroupName"},{"name":"Currency"}],
-          "rows":[[7.5,20261129,"web","USD"],[1.25,20261201,"web","USD"],[2.5,20261214,"web","USD"],[0.75,20261214,"","USD"]]}}
+          "columns":[{"name":"Cost"},{"name":"UsageDate"},{"name":"ResourceId"},{"name":"ServiceName"},{"name":"Currency"}],
+          "rows":[[7.5,20261129,"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/shop","Azure App Service","USD"],
+                  [1.25,20261201,"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/shop","Azure App Service","USD"],
+                  [2.5,20261214,"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/shop","Azure App Service","USD"],
+                  [0,20261214,"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/free","Azure App Service","USD"],
+                  [0.75,20261214,"","Support","USD"]]}}
         """;
 
     readonly TestApp app = new();
@@ -64,8 +68,12 @@ public sealed class AzureTests : IAsyncDisposable
         var resources = dashboard.Find(id).Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources;
         Assert.Equal(["main in data", "shop in web"], resources.Select(resource => $"{resource.Name} in {resource.Group}"));
 
+        // Without what costs nothing.
+        var line = Assert.Single(dashboard.Spending);
+        Assert.Equal(["shop (Azure App Service) $3.75", "Support $0.75"], line.Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
+        Assert.Equal($"/connections/{id}", line.Url);
         var costs = (await app.Get<DashboardService>().LoadHistory(id)).Costs;
-        Assert.Equal(["web $3.75 $7.50", "Production $0.75 $0.00"], costs.Select(cost => $"{cost.Item} {cost.ThisMonth} {cost.LastMonth}"));
+        Assert.Equal(["shop (Azure App Service) $3.75 $7.50", "Support $0.75 $0.00"], costs.Select(cost => $"{cost.Item} {cost.ThisMonth} {cost.LastMonth}"));
     }
 
     [Fact]

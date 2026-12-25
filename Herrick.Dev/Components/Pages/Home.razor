@@ -54,7 +54,13 @@ else
                             @foreach (var app in Dashboard.Apps.Select(row => row.Item))
                             {
                                 <tr>
-                                    <th scope="row"><Anchor Href="@app.Url">@app.Name</Anchor></th>
+                                    <th scope="row">
+                                        @if (app.Icon is not null)
+                                        {
+                                            <img class="logo" src="@app.Icon" alt="" />
+                                        }
+                                        <Anchor Href="@app.Url">@app.Name</Anchor>
+                                    </th>
                                     <td>@app.Store</td>
                                     <td>@(app.Live ?? "–")</td>
                                     <td>@(app.Next ?? "–")</td>
@@ -141,7 +147,7 @@ else
                     </div>
                 }
             </div>
-            @if (Dashboard.Spending.Count > 1)
+            @if (Dashboard.Spending.Count > 1 || Dashboard.Spending.Exists(line => line.Charges.Count > 0))
             {
                 <div class="table-wrap">
                     <table class="figures">
@@ -150,6 +156,17 @@ else
                             @foreach (var line in Dashboard.Spending)
                             {
                                 <tr><th scope="row">@line.Name</th><td>@Amounts(line.Amounts)</td></tr>
+                                @foreach (var charge in line.Charges.Take(Largest))
+                                {
+                                    <tr class="part"><td>@charge.Item</td><td>@charge.Amount</td></tr>
+                                }
+                                @if (line.Charges.Skip(Largest).ToList() is { Count: > 0 } rest)
+                                {
+                                    <tr class="part">
+                                        <td><Anchor Href="@line.Url">@rest.Count more</Anchor></td>
+                                        <td>@Amounts(Money.Total(rest.Select(charge => charge.Amount)))</td>
+                                    </tr>
+                                }
                             }
                         </tbody>
                     </table>
@@ -165,21 +182,24 @@ else
             {
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th scope="col">Repository</th><th scope="col">Last push</th><th scope="col">Latest build</th></tr></thead>
+                        <thead><tr><th scope="col">Repository</th><th scope="col">Last push</th><th scope="col">Latest builds</th></tr></thead>
                         <tbody>
                             @foreach (var repo in Dashboard.Repos.Select(row => row.Item))
                             {
                                 <tr>
                                     <th scope="row"><Anchor Href="@repo.Url">@repo.Name</Anchor></th>
                                     <td class="cap">@(repo.PushedAt is { } pushed ? Clock.When(pushed) : "–")</td>
-                                    <td>
-                                        <Badge Kind="@Kind(repo.Build)">
-                                            <Anchor Href="@repo.Build.Url">@Words(repo.Build)</Anchor>
-                                            @if (repo.Build.Workflow is not null)
+                                    <td class="wrap">
+                                        <div class="builds">
+                                            @foreach (var build in repo.Builds)
                                             {
-                                                <span class="muted aside">@repo.Build.Workflow on @repo.Build.Branch</span>
+                                                <Badge Kind="@Kind(build)"><Anchor Href="@build.Url">@build.Workflow</Anchor> <span class="muted">@Words(build)</span></Badge>
                                             }
-                                        </Badge>
+                                            @if (repo.Builds.Count == 0)
+                                            {
+                                                <span class="muted">None yet</span>
+                                            }
+                                        </div>
                                     </td>
                                 </tr>
                             }
@@ -210,6 +230,7 @@ else
 
 @code {
     const int Soon = 90;
+    const int Largest = 8;
 
     [CascadingParameter] public Dashboard Dashboard { get; set; }
 
@@ -241,12 +262,15 @@ else
         _ => "off"
     };
 
-    static string Words(Build build) => build.Result switch
+    // One that passed only says when.
+    string Words(Build build) => build.Result switch
     {
-        BuildResult.None => "No builds",
+        BuildResult.Unknown => "Unknown",
+        BuildResult.Running => "running",
+        BuildResult.Passed => Clock.Briefly(build.At.Value),
+        BuildResult.Failed => $"failed, {Clock.Briefly(build.At.Value)}",
         // GitHub's own word, such as "action_required".
-        BuildResult.Other => char.ToUpperInvariant(build.Conclusion[0]) + build.Conclusion[1..].Replace('_', ' '),
-        _ => $"{build.Result}"
+        _ => $"{build.Conclusion.Replace('_', ' ')}, {Clock.Briefly(build.At.Value)}"
     };
 
     RenderFragment Table(List<RenewalLine> lines) =>

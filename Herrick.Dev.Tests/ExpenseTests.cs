@@ -48,7 +48,8 @@ public sealed class ExpenseTests : IAsyncDisposable
     public async Task ExpensesAddedByHandAreInTheTotal()
     {
         var dashboard = await Add(Entry("Conference", 25, "2026-12-03"), Entry("Hosting", 10, "2026-01-05", Repeats.Monthly), Entry("Server", 8, "2026-12-04", currency: "EUR"));
-        Assert.Equal(["$35.00", "€8.00"], dashboard.Total.Select(money => money.ToString()));
+        Assert.Equal(["$35.00", "€8.00"], dashboard.Total.Select(money => money.ToString()).Order());
+        Assert.Equal(["Conference $25.00", "Hosting $10.00", "Server €8.00"], Assert.Single(dashboard.Spending).Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
         Assert.Empty(dashboard.Missing);
         // A purchase that was made once doesn't come back.
         Assert.Equal(["Hosting"], dashboard.Renewals.Select(line => line.Name));

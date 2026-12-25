@@ -94,7 +94,8 @@ public sealed class ConnectionTests : IAsyncDisposable
             [{"id":1,"full_name":"ada/site","html_url":"https://github.com/ada/site","archived":false},
              {"id":2,"full_name":"ada/app","html_url":"https://github.com/ada/app","archived":false}]
             """);
-        app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
+        app.Providers.Answer("/actions/workflows", """{"workflows":[]}""");
+        app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
         var (id, connections) = (await app.Connect("github", new()), app.Get<ConnectionService>());
         var choices = await connections.Choices((await app.Dashboard()).Find(id), default);
         Assert.Equal(["ada/site", "ada/app"], choices.Select(choice => choice.Name));

@@ -16,7 +16,8 @@ public sealed class SyncTests : IAsyncDisposable
         app.Providers.Answer("/user/repos", """
             [{"id":1,"full_name":"ada/site","html_url":"https://github.com/ada/site","archived":false,"pushed_at":"2026-12-14T20:00:00Z"}]
             """);
-        app.Providers.Answer("/actions/runs", """{"workflow_runs":[]}""");
+        app.Providers.Answer("/actions/workflows", """{"workflows":[]}""");
+        app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
         app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
         app.Providers.Answer("/customer/balance", """{"balance":50}""");
         app.Providers.Answer("/costs/export/json", "{}");
@@ -44,7 +45,7 @@ public sealed class SyncTests : IAsyncDisposable
         app.Time.Now += TimeSpan.FromDays(1);
         app.Providers.Requests.Clear();
         var synced = new TaskCompletionSource();
-        app.Get<SyncService>().Changed += synced.SetResult;
+        app.Get<SyncService>().Changed += () => synced.TrySetResult();
         await app.Start();
         await synced.Task.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.NotEmpty(app.Providers.Requests);
@@ -106,7 +107,7 @@ public sealed class SyncTests : IAsyncDisposable
         app.Providers.Answer("/user/repos", answer);
         var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
         Assert.Single(dashboard.Repos);
-        Assert.Equal("GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
+        Assert.Equal("Spending is current. GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
     }
 
     [Theory]
@@ -146,6 +147,7 @@ public sealed class SyncTests : IAsyncDisposable
         app.Providers.Answer("/v1/apps?", """{"data":[{"id":"1","attributes":{"name":"Tides"}}]}""");
         app.Providers.Answer("/v1/certificates", """{"data":[]}""");
         app.Providers.Answer("/v1/profiles", """{"data":[]}""");
+        app.Providers.Answer("/v1/builds", """{"data":[]}""");
         void Version(string state) => app.Providers.Answer("/appStoreVersions", $$$"""
             {"data":[{"id":"v","attributes":{"platform":"IOS","versionString":"1.0","appVersionState":"{{{state}}}","createdDate":"2026-12-01T00:00:00Z"}}]}
             """);

@@ -16,6 +16,10 @@
             <NavLink href="/expenses">Expenses</NavLink>
         </nav>
     }
+    @if (dashboard?.Connections.Count > 0)
+    {
+        <SyncButton Label="Refresh all" Wanted="(_, _) => true" />
+    }
 </header>
 <main>
     @if (dashboard is not null)

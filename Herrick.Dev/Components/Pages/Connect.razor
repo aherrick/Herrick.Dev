@@ -63,17 +63,8 @@
                         }
                     </FieldInput>
                 }
-                @if (oneTime is not null)
-                {
-                    <div class="tile" role="status">
-                        <div class="muted">Enter this code on @provider.Name's page</div>
-                        <div class="value">@oneTime.Code</div>
-                    </div>
-                    <p><Anchor Href="@oneTime.Url" Class="button primary">Open @provider.Name</Anchor></p>
-                }
-                <button class="primary" disabled="@isBusy">
-                    @(isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : "Continue")
-                </button>
+                @Code
+                <button class="primary" disabled="@isBusy">@(progress ?? "Continue")</button>
                 <p class="muted small">@kept</p>
             </fieldset>
         </form>
@@ -110,9 +101,10 @@ else
                 }
             </ul>
         }
+        @Code
         <div class="buttons">
             <button type="button" class="primary" disabled="@(isBusy || access.Tracked is null)" @onclick="Test">
-                @(isBusy ? "Checking…" : hasFailed ? "Test again" : "Test and save")
+                @(progress ?? (lacksConsent ? $"Allow it on {provider.Name}" : hasFailed ? "Test again" : "Test and save"))
             </button>
             @if (hasFailed && !isBusy)
             {
@@ -149,6 +141,24 @@ else
         : $"Saved on this PC as plain text, in {Settings.Path}.";
 
     bool hasFailed => tests.Values.Any(outcome => outcome.Problem != Problem.None);
+
+    // As the tests found while connecting, or the last sync after that.
+    bool lacksConsent => tests.Values.Any(outcome => outcome.Problem == Problem.Consent)
+        || connection?.Snapshots.Exists(snapshot => snapshot.Problem == Problem.Consent) == true;
+
+    string progress => isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : null;
+
+    RenderFragment Code =>
+        @<text>
+            @if (oneTime is not null)
+            {
+                <div class="tile" role="status">
+                    <div class="muted">Enter this code on @provider.Name's page</div>
+                    <div class="value">@oneTime.Code</div>
+                </div>
+                <p><Anchor Href="@oneTime.Url" Class="button primary">Open @provider.Name</Anchor></p>
+            }
+        </text>;
 
     protected override void OnInitialized()
     {
@@ -198,6 +208,10 @@ else
 
     Task Submit() => Try(async () =>
     {
+        if (lacksConsent)
+        {
+            await SignIn();
+        }
         try
         {
             await Verify();
@@ -205,13 +219,18 @@ else
         // Only asks whoever isn't signed in already.
         catch (ProviderException e) when (e.Problem == Problem.SignIn && provider.SignsIn)
         {
-            isSigningIn = true;
-            StateHasChanged();
-            await provider.SignIn(connection, Show, leaving.Token);
-            (isSigningIn, oneTime) = (false, null);
+            await SignIn();
             await Verify();
         }
     });
+
+    async Task SignIn()
+    {
+        isSigningIn = true;
+        StateHasChanged();
+        await provider.SignIn(connection, Show, leaving.Token);
+        (isSigningIn, oneTime) = (false, null);
+    }
 
     void Show(SignInCode shown)
     {
@@ -244,6 +263,11 @@ else
 
     Task Test() => Try(async () =>
     {
+        if (lacksConsent)
+        {
+            await SignIn();
+            access.Token = null;
+        }
         tests.Clear();
         foreach (var source in provider.SourcesFor(access.Settings))
         {
