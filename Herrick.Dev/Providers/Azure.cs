@@ -1,22 +1,14 @@
-using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using Herrick.Dev.Data;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Providers;
 
-/// <summary>
-/// Azure resources and costs. The user signs in through an app registration of their own, as a public client with PKCE,
-/// so there's no client secret and nobody else's registration to depend on.
-/// </summary>
-public sealed class Azure(Api api, AppOptions options, TimeProvider time) : Provider
+/// <summary>Azure resources and costs, read with the Azure CLI's sign-in.</summary>
+public sealed class Azure(Api api, AzureCli cli, TimeProvider time) : Provider
 {
     const string Management = "https://management.azure.com";
-    const string Scopes = $"{Management}/user_impersonation offline_access openid profile";
 
     public override string Id => "azure";
 
@@ -24,24 +16,19 @@ public sealed class Azure(Api api, AppOptions options, TimeProvider time) : Prov
 
     public override string Shows => "Month-to-date spending and everything that's running";
 
-    // Microsoft's own short link to App registrations, which outlasts the portal's addresses.
-    public override string SetupUrl => "https://go.microsoft.com/fwlink/?linkid=2083908";
+    public override string SetupUrl => "https://learn.microsoft.com/cli/azure/install-azure-cli-windows";
 
     public override string[] Steps =>
     [
-        "Under App registrations, choose New registration, for a single tenant only. It's free, and only you use it.",
-        $"On its Authentication page, add a redirect URI for Mobile and desktop applications, with this as a custom one: {options.Callback}",
-        "Copy the Directory (tenant) ID and the Application (client) ID from its Overview page.",
+        "Install the Azure CLI, Microsoft's free command-line tool for Azure, unless you have it already.",
+        "Choose Sign in with Microsoft. If the Azure CLI is signed in, you won't be asked again.",
         "If you own your subscriptions, you have both roles already."
     ];
 
     public override string Charges => "Free.";
 
-    public override Field[] Fields =>
-    [
-        new("TenantId", "Directory (tenant) ID"),
-        new("ClientId", "Application (client) ID")
-    ];
+    // The sign-in is all it takes.
+    public override Field[] Fields => [];
 
     public override Source[] Sources =>
     [
@@ -58,44 +45,22 @@ public sealed class Azure(Api api, AppOptions options, TimeProvider time) : Prov
 
     public override string Replace => "Reconnect Azure";
 
-    /// <summary>Microsoft's sign-in page, which sends the user back to the callback address with a code.</summary>
-    public string SignInUrl(Dictionary<string, string> settings, string state, string verifier) =>
-        QueryHelpers.AddQueryString(Endpoint(settings, "authorize"), new Dictionary<string, string>
-        {
-            ["client_id"] = settings["ClientId"],
-            ["response_type"] = "code",
-            ["response_mode"] = "query",
-            ["redirect_uri"] = options.Callback,
-            ["scope"] = Scopes,
-            ["state"] = state,
-            ["code_challenge"] = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
-            ["code_challenge_method"] = "S256",
-            ["prompt"] = "select_account"
-        });
-
-    /// <summary>Trades the code from the sign-in page for tokens, and notes who signed in.</summary>
-    public async Task FinishSignIn(Access access, string code, string verifier, CancellationToken ct)
-    {
-        var answer = await RequestToken(access, new()
-        {
-            ["grant_type"] = "authorization_code",
-            ["code"] = code,
-            ["code_verifier"] = verifier,
-            ["redirect_uri"] = options.Callback
-        }, ct);
-        var claims = Jwt.Claims((string)answer["id_token"]);
-        access.Settings["UserId"] = (string)claims["oid"];
-        access.Settings["UserName"] = (string)claims["preferred_username"];
-    }
+    /// <summary>Opens Microsoft's sign-in page, and waits until the user is done there.</summary>
+    /// <param name="connection">The connection to repair, or null to add one.</param>
+    public Task SignIn(Connection connection, CancellationToken ct) => cli.SignIn(connection?.Settings["TenantId"], ct);
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
+        var current = await cli.Account(ct);
+        var user = (string)current["user"]["name"];
+        // It stays with the directory it was connected in, whichever one the user works in later.
+        access.Settings.TryAdd("TenantId", (string)current["tenantId"]);
         var subscriptions = await Subscriptions(access, ct);
         if (subscriptions.Count == 0)
         {
-            throw new ProviderException(Problem.Setup, $"{access.Settings["UserName"]} can't see any subscriptions in that directory.");
+            throw new ProviderException(Problem.Setup, $"{user} can't see any subscriptions in that directory.");
         }
-        return new($"{access.Settings["TenantId"]}/{access.Settings["UserId"]}", access.Settings["UserName"], subscriptions);
+        return new($"{access.Settings["TenantId"]}/{user}", user, subscriptions);
     }
 
     async Task<SourceData> Resources(Access access, CancellationToken ct)
@@ -158,7 +123,7 @@ public sealed class Azure(Api api, AppOptions options, TimeProvider time) : Prov
         {
             return await api.Post(url, await Token(access, ct), query, ct);
         }
-        // The token is minutes old at most, so being unauthorized here means the role is missing, not the sign-in.
+        // The token just listed the subscriptions, so being unauthorized here means the role is missing, not the sign-in.
         catch (ProviderException e) when (e.Problem is Problem.SignIn or Problem.Permission)
         {
             throw new ProviderException(Problem.Permission, $"Azure won't show what {subscription} costs. {e.Message}");
@@ -199,40 +164,5 @@ public sealed class Azure(Api api, AppOptions options, TimeProvider time) : Prov
         }
     }
 
-    async Task<string> Token(Access access, CancellationToken ct)
-    {
-        if (access.Token is null)
-        {
-            await RequestToken(access, new()
-            {
-                ["grant_type"] = "refresh_token",
-                ["refresh_token"] = access.RefreshToken ?? throw new ProviderException(Problem.SignIn, "Sign in with Microsoft to finish.")
-            }, ct);
-        }
-        return access.Token;
-    }
-
-    async Task<JsonNode> RequestToken(Access access, Dictionary<string, string> form, CancellationToken ct)
-    {
-        form["client_id"] = access.Settings["ClientId"];
-        form["scope"] = Scopes;
-        try
-        {
-            var answer = await api.Send(new(HttpMethod.Post, Endpoint(access.Settings, "token"))
-            {
-                Content = new FormUrlEncodedContent(form)
-            }, ct);
-            access.Token = (string)answer["access_token"];
-            // Each answer brings a new refresh token. Keeping the newest is what keeps the user signed in.
-            access.RefreshToken = (string)answer["refresh_token"];
-            return answer;
-        }
-        catch (ProviderException e) when (e.Code is "invalid_grant" or "interaction_required" or "login_required" or "consent_required")
-        {
-            throw new ProviderException(Problem.SignIn, e.Message) { Code = e.Code };
-        }
-    }
-
-    static string Endpoint(Dictionary<string, string> settings, string name) =>
-        $"https://login.microsoftonline.com/{Uri.EscapeDataString(settings["TenantId"])}/oauth2/v2.0/{name}";
+    async Task<string> Token(Access access, CancellationToken ct) => access.Token ??= await cli.Token(access.Settings["TenantId"], ct);
 }

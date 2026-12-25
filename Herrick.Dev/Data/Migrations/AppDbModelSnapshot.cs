@@ -15,7 +15,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224205000_Initial";
+    public override string LastMigrationId => "20261225000214_RemoveRefreshToken";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -69,9 +69,6 @@ partial class AppDbModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Provider")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("RefreshToken")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Settings")

@@ -25,6 +25,9 @@ public abstract class Provider
 
     public abstract Field[] Fields { get; }
 
+    /// <summary>There's nothing to fill in, as the user signs in instead. That's kept outside this app.</summary>
+    public bool SignsIn => Fields.Length == 0;
+
     public abstract Source[] Sources { get; }
 
     /// <summary>The page where the user manages the account.</summary>
@@ -109,9 +112,6 @@ public sealed class Access
 
     public List<string> Tracked { get; set; } = [];
 
-    /// <summary>What keeps the user signed in, where that takes the place of a key. Each use brings a new one to save.</summary>
-    public string RefreshToken { get; set; }
-
     /// <summary>The short-lived token for this sync, once a provider has asked for one.</summary>
     public string Token { get; set; }
 
@@ -138,6 +138,6 @@ public sealed class Access
         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>Takes any credential out of a message before it's shown, saved or logged.</summary>
-    public string Redact(string message) => Secrets.Values.Append(RefreshToken).Append(Token).Where(secret => !string.IsNullOrEmpty(secret))
+    public string Redact(string message) => Secrets.Values.Append(Token).Where(secret => !string.IsNullOrEmpty(secret))
         .Aggregate(message, (text, secret) => text.Replace(secret, "[redacted]"));
 }

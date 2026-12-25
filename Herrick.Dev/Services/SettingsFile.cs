@@ -8,7 +8,7 @@ namespace Herrick.Dev.Services;
 
 /// <summary>
 /// appsettings.json: the keys and IDs the user gives for each provider, as plain text. What's filled in there is what's
-/// connected, whether it was typed in an editor or in the app.
+/// connected, whether it was typed in an editor or in the app. A provider the user signs in to has no part in it.
 /// </summary>
 public sealed class SettingsFile
 {
@@ -54,7 +54,7 @@ public sealed class SettingsFile
             return;
         }
         var root = new JsonObject { ["Port"] = Port };
-        foreach (var provider in providers)
+        foreach (var provider in providers.Where(provider => !provider.SignsIn))
         {
             Fill(root, provider, new());
         }
@@ -92,6 +92,10 @@ public sealed class SettingsFile
     /// <summary>Saves what was entered in the app. Whatever isn't given is left blank.</summary>
     public void Write(Provider provider, Access access)
     {
+        if (provider.SignsIn)
+        {
+            return;
+        }
         lock (gate)
         {
             // From the file as it is now, so that nothing the user just typed in there gets lost.

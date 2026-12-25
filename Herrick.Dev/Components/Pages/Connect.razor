@@ -4,7 +4,6 @@
 @inject IEnumerable<Provider> Providers
 @inject ConnectionService Connections
 @inject SyncService Sync
-@inject SignIns SignIns
 @inject SettingsFile Settings
 @inject NavigationManager Navigation
 
@@ -54,7 +53,7 @@
     <section class="card">
         <form @onsubmit="Submit">
             <fieldset disabled="@(!RendererInfo.IsInteractive)">
-                <h2>@(signsIn ? "Sign in" : "Enter it here")</h2>
+                <h2>@(provider.SignsIn ? "Sign in" : "Enter it here")</h2>
                 @foreach (var field in provider.Fields)
                 {
                     <FieldInput Field="field" @bind-Value="values[field.Key]" IsRequired="IsRequired(field)">
@@ -65,7 +64,7 @@
                     </FieldInput>
                 }
                 <button class="primary" disabled="@isBusy">
-                    @(isBusy ? "Checking…" : signsIn ? "Sign in with Microsoft" : "Continue")
+                    @(isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : provider.SignsIn ? "Sign in with Microsoft" : "Continue")
                 </button>
                 <p class="muted small">@kept</p>
             </fieldset>
@@ -121,8 +120,6 @@ else
     [Parameter] public string ProviderId { get; set; }
     /// <summary>The connection to repair. Without one, this adds a new one.</summary>
     [Parameter] public int? ConnectionId { get; set; }
-    /// <summary>Set on the way back from Microsoft's sign-in page.</summary>
-    [SupplyParameterFromQuery] public string SignIn { get; set; }
 
     readonly CancellationTokenSource leaving = new();
     readonly Dictionary<string, string> values = [];
@@ -134,18 +131,17 @@ else
     Account account;
     string error;
     bool isBusy;
+    bool isSigningIn;
 
     string title => connection is null ? $"Connect {provider.Name}" : provider.Replace;
 
-    bool signsIn => provider is Azure;
-
-    string kept => signsIn
-        ? $"Saved on this PC as plain text: the IDs in {Settings.Path}, and your sign-in in the database beside it."
+    string kept => provider.SignsIn
+        ? "The Azure CLI keeps your sign-in. Herrick.Dev doesn't."
         : $"Saved on this PC as plain text, in {Settings.Path}.";
 
     bool hasFailed => tests.Values.Any(outcome => outcome.Problem != Problem.None);
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         connection = ConnectionId is { } id ? Dashboard.Find(id) : null;
         provider = connection is not null
@@ -162,22 +158,11 @@ else
             Navigation.NavigateTo($"/connections/{connected.Id}/reconnect", replace: true);
         }
 
-        var signIn = SignIns.Find(SignIn);
         saved = Settings.Read(provider);
         foreach (var field in provider.Fields)
         {
             values[field.Key] = field.IsSecret ? ""
-                : (signIn?.Access.Settings ?? saved).GetValueOrDefault(field.Key) ?? connection?.Settings.GetValueOrDefault(field.Key) ?? "";
-        }
-        if (signIn is { IsFinished: true })
-        {
-            error = signIn.Error;
-            // The page is drawn once before it's connected to the browser. Only the second time counts.
-            if (error is null && RendererInfo.IsInteractive)
-            {
-                access = signIn.Access;
-                await Verify();
-            }
+                : saved.GetValueOrDefault(field.Key) ?? connection?.Settings.GetValueOrDefault(field.Key) ?? "";
         }
     }
 
@@ -204,18 +189,27 @@ else
 
     Task Submit() => Try(async () =>
     {
-        access = Access.From(provider, provider.Fields.ToDictionary(field => field.Key,
-            field => field.IsSecret && values[field.Key].Length == 0 ? saved.GetValueOrDefault(field.Key) : values[field.Key]));
-        if (signsIn)
+        try
         {
-            Navigation.NavigateTo(SignIns.Start(access.Settings, ConnectionId), forceLoad: true);
-            return;
+            await Verify();
         }
-        await Verify();
+        // Only asks whoever isn't signed in already.
+        catch (ProviderException e) when (e.Problem == Problem.SignIn && provider is Azure azure)
+        {
+            isSigningIn = true;
+            StateHasChanged();
+            await azure.SignIn(connection, leaving.Token);
+            isSigningIn = false;
+            await Verify();
+        }
     });
 
-    Task Verify() => Try(async () =>
+    async Task Verify()
     {
+        access = provider.SignsIn
+            ? new() { Settings = connection?.Settings ?? [] }
+            : Access.From(provider, provider.Fields.ToDictionary(field => field.Key,
+                field => field.IsSecret && values[field.Key].Length == 0 ? saved.GetValueOrDefault(field.Key) : values[field.Key]));
         var verified = await Connections.Verify(provider, access, leaving.Token);
         if (connection is null)
         {
@@ -223,9 +217,8 @@ else
             return;
         }
         await Connections.Reconnect(connection.Id, verified, access, leaving.Token);
-        SignIns.Forget(SignIn);
         Navigation.NavigateTo($"/connections/{connection.Id}");
-    });
+    }
 
     void Choose(List<string> tracked)
     {
@@ -251,7 +244,6 @@ else
     async Task Save()
     {
         await Connections.Save(provider, account, access, tests, leaving.Token);
-        SignIns.Forget(SignIn);
         Navigation.NavigateTo("/");
     }
 
@@ -268,7 +260,7 @@ else
         }
         finally
         {
-            isBusy = false;
+            (isBusy, isSigningIn) = (false, false);
         }
     }
 

@@ -2,6 +2,7 @@ using System.Net;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Tests;
 
@@ -20,9 +21,11 @@ public sealed class GitHubTests : IAsyncDisposable
 
     static Access Access() => new() { Secrets = new() { ["Token"] = "github_pat_example" } };
 
-    void Repositories(int count, string expires = null) => app.Providers.Answer("/user/repos", (_, _) =>
+    // GitHub gives a hundred at a time.
+    void Repositories(int count, string expires = null) => app.Providers.Answer("/user/repos", (request, _) =>
     {
-        var response = FakeProviders.Json($"[{string.Join(",", Enumerable.Range(1, count).Select(number => $$"""
+        var page = int.Parse(QueryHelpers.ParseQuery(request.RequestUri.Query)["page"]);
+        var response = FakeProviders.Json($"[{string.Join(",", Enumerable.Range(1, count).Skip((page - 1) * 100).Take(100).Select(number => $$"""
             {"id":{{number}},"full_name":"ada/repo-{{number}}","html_url":"https://github.com/ada/repo-{{number}}","archived":{{(number == 2 ? "true" : "false")}},"pushed_at":"2026-12-14T20:00:00Z"}
             """))}]");
         if (expires is not null)
@@ -51,6 +54,32 @@ public sealed class GitHubTests : IAsyncDisposable
         // The second is archived.
         Assert.Equal(["ada/repo-1", "ada/repo-3"], repos.Take(2).Select(row => row.Item.Name));
         Assert.Equal(15, app.Providers.Requests.Count(url => url.Contains("/actions/runs")));
+    }
+
+    [Theory]
+    // The last page can be full.
+    [InlineData(200)]
+    [InlineData(250)]
+    public async Task EveryRepositoryCanBeChosen(int count)
+    {
+        Repositories(count);
+        var access = Access();
+        access.Tracked = [$"{count}"];
+        await app.Connect("github", access);
+        var dashboard = await app.Dashboard();
+        Assert.Equal($"ada/repo-{count}", Assert.Single(dashboard.Repos).Item.Name);
+        // Without the archived one.
+        Assert.Equal(count - 1, (await app.Get<ConnectionService>().Choices(dashboard.Connections[0], default)).Count);
+    }
+
+    [Fact]
+    public async Task ASyncOnlyReadsAsMuchOfTheListAsItShows()
+    {
+        Repositories(250);
+        await Connect();
+        app.Providers.Requests.Clear();
+        await app.SyncAfter(TimeSpan.FromMinutes(5));
+        Assert.Single(app.Providers.Requests, url => url.Contains("/user/repos"));
     }
 
     [Theory]

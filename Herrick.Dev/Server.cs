@@ -10,9 +10,6 @@ namespace Herrick.Dev;
 public sealed record AppOptions(int Port, string Folder)
 {
     public string Url => $"http://localhost:{Port}";
-
-    /// <summary>The address Microsoft sends the user back to, which their app registration has to list.</summary>
-    public string Callback => $"{Url}/oauth/callback";
 }
 
 /// <summary>The dashboard and its background sync, in one local app that only answers this PC.</summary>
@@ -52,9 +49,9 @@ public static class Server
         services.AddSingleton<Network>();
         services.AddSingleton<Api>();
         services.AddSingleton<GoogleKey>();
-        services.AddSingleton<Azure>();
+        services.AddSingleton<AzureCli>();
         // The order they're offered in.
-        services.AddSingleton<Provider>(provider => provider.GetRequiredService<Azure>());
+        services.AddSingleton<Provider, Azure>();
         services.AddSingleton<Provider, GitHub>();
         services.AddSingleton<Provider, Apple>();
         services.AddSingleton<Provider, GooglePlay>();
@@ -64,7 +61,6 @@ public static class Server
         services.AddSingleton<Provider, Websites>();
 
         services.AddSingleton<Clock>();
-        services.AddSingleton<SignIns>();
         services.AddSingleton<ConnectionService>();
         services.AddSingleton<DashboardService>();
         services.AddSingleton<SyncService>();
@@ -95,8 +91,6 @@ public static class Server
         app.UseExceptionHandler("/error", createScopeForErrors: true);
         app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
         app.MapStaticAssets();
-        app.MapGet("/oauth/callback", async (SignIns signIns, string state, string code, string error_description, CancellationToken ct) =>
-            Results.LocalRedirect(await signIns.Finish(state, code, error_description, ct)));
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         return app;
     }

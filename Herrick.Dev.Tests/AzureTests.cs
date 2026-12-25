@@ -1,16 +1,12 @@
-using System.Buffers.Text;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Tests;
 
 public sealed class AzureTests : IAsyncDisposable
 {
-    const string TokenUrl = "login.microsoftonline.com/example-tenant/oauth2/v2.0/token";
+    const string Expired = "ERROR: AADSTS700082: The refresh token has expired due to inactivity.\r\nTrace ID: 1\r\naz logout\r\naz login\r\n";
     const string Costs = """
         {"properties":{"nextLink":null,
           "columns":[{"name":"Cost"},{"name":"UsageDate"},{"name":"ResourceGroupName"},{"name":"Currency"}],
@@ -18,11 +14,9 @@ public sealed class AzureTests : IAsyncDisposable
         """;
 
     readonly TestApp app = new();
-    readonly Dictionary<string, string> settings = new() { ["TenantId"] = "example-tenant", ["ClientId"] = "example-client" };
 
     public AzureTests()
     {
-        app.Providers.Answer(TokenUrl, Tokens("refresh-1", "ada"));
         app.Providers.Answer("management.azure.com/subscriptions?", """
             {"value":[{"subscriptionId":"sub-1","displayName":"Production","state":"Enabled"},
                       {"subscriptionId":"sub-2","displayName":"Old","state":"Disabled"}]}
@@ -39,61 +33,23 @@ public sealed class AzureTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
-    static string Tokens(string refresh, string user)
-    {
-        var claims = Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"oid":"{{user}}-id","preferred_username":"{{user}}@example.com"}"""));
-        return $$"""{"access_token":"access","refresh_token":"{{refresh}}","id_token":"header.{{claims}}.signature"}""";
-    }
-
-    // Goes to Microsoft's sign-in page and comes back with a code.
-    async Task<Access> SignIn(int? connection = null)
-    {
-        var signIns = app.Get<SignIns>();
-        var state = QueryHelpers.ParseQuery(new Uri(signIns.Start(settings, connection)).Query)["state"];
-        await signIns.Finish(state, "code", null, default);
-        Assert.Null(signIns.Find(state).Error);
-        return signIns.Find(state).Access;
-    }
-
-    async Task<int> Connect() => await app.Connect("azure", await SignIn());
+    Task<int> Connect() => app.Connect("azure", new());
 
     [Fact]
-    public async Task SigningInUsesTheUsersOwnAppAndProvesWhoLeft()
+    public async Task TheAzureClisSignInIsAllItTakes()
     {
-        string form = null;
-        app.Providers.Answer(TokenUrl, (_, body) =>
-        {
-            form = body;
-            return FakeProviders.Json(Tokens("refresh-1", "ada"));
-        });
-        var signIns = app.Get<SignIns>();
-        var address = new Uri(signIns.Start(settings, null));
-        var query = QueryHelpers.ParseQuery(address.Query);
-        Assert.Equal("login.microsoftonline.com", address.Host);
-        Assert.Equal("example-client", query["client_id"]);
-        Assert.Equal($"{app.Url}/oauth/callback", query["redirect_uri"]);
-
-        Assert.Equal($"/connections/add/azure?signin={query["state"]}", await signIns.Finish(query["state"], "the-code", null, default));
-        var sent = QueryHelpers.ParseQuery(form);
-        Assert.Equal("the-code", sent["code"]);
-        Assert.Equal(query["code_challenge"], Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(sent["code_verifier"]))));
-        Assert.False(sent.ContainsKey("client_secret"));
-        Assert.Equal("ada@example.com", signIns.Find(query["state"]).Access.Settings["UserName"]);
-    }
-
-    [Fact]
-    public async Task ASignInNobodyStartedIsIgnored()
-    {
-        Assert.Equal("/connections/add/azure", await app.Get<SignIns>().Finish("made-up", "code", null, default));
-        Assert.Empty(app.Providers.Requests);
-    }
-
-    // As for every other provider.
-    [Fact]
-    public void ThereMayBeNoSignInToForget()
-    {
-        app.Get<SignIns>().Forget(null);
-        Assert.Null(app.Get<SignIns>().Find(null));
+        var before = File.ReadAllText(app.SettingsPath);
+        await Connect();
+        var connection = Assert.Single((await app.Dashboard()).Connections);
+        Assert.Equal("ada@example.com", connection.AccountName);
+        // There's nothing about it in the settings file, so a mistake in there or emptying it changes nothing either.
+        Assert.Equal(before, File.ReadAllText(app.SettingsPath));
+        File.WriteAllText(app.SettingsPath, "{");
+        await app.Get<ConnectionService>().Disconnect(connection.Id, default);
+        await Connect();
+        File.WriteAllText(app.SettingsPath, "{}");
+        Assert.Single((await app.SyncAfter(TimeSpan.FromSeconds(15))).Connections);
+        Assert.DoesNotContain(app.AzureCli.Commands, command => command.StartsWith("login"));
     }
 
     [Fact]
@@ -162,11 +118,10 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AnExpiredSignInWaitsForTheUserThenRecovers()
+    public async Task AnExpiredSignInIsOneAlertUntilTheUserSignsInAgain()
     {
         var id = await Connect();
-        app.Providers.Answer(TokenUrl, """{"error":"invalid_grant","error_description":"AADSTS700082: The refresh token has expired.\r\nTrace ID: 1"}""",
-            HttpStatusCode.BadRequest);
+        app.AzureCli.Error = Expired;
         var dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
         // One alert, though both sources stopped.
         var alert = Assert.Single(dashboard.Alerts);
@@ -174,16 +129,12 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.Equal("Azure: Resources and spending stopped updating after yesterday, 10:00 AM.", alert.Detail);
         Assert.Equal(("Reconnect Azure", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
 
-        app.Providers.Requests.Clear();
-        await app.SyncAfter(TimeSpan.FromDays(1));
-        Assert.Empty(app.Providers.Requests);
-
-        app.Providers.Answer(TokenUrl, Tokens("refresh-2", "ada"));
-        var access = await SignIn(id);
+        var (connections, azure, access) = (app.Get<ConnectionService>(), (Azure)app.Provider("azure"), new Access { Settings = dashboard.Find(id).Settings });
+        await azure.SignIn(dashboard.Find(id), default);
+        Assert.StartsWith("login --tenant example-tenant ", app.AzureCli.Commands[^1]);
         // Signing in isn't enough. The warning goes once the data is back.
         Assert.Single((await app.Dashboard()).Alerts);
-        var connections = app.Get<ConnectionService>();
-        await connections.Reconnect(id, await connections.Verify(app.Provider("azure"), access, default), access, default);
+        await connections.Reconnect(id, await connections.Verify(azure, access, default), access, default);
         dashboard = await app.Dashboard();
         Assert.Empty(dashboard.Alerts);
         Assert.Empty(dashboard.Missing);
@@ -191,71 +142,69 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SigningInOutsideTheAppCountsToo()
+    {
+        await Connect();
+        app.AzureCli.Error = Expired;
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await app.SyncAfter(TimeSpan.FromSeconds(15));
+        app.AzureCli.Error = null;
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromSeconds(15))).Alerts);
+    }
+
+    [Fact]
     public async Task AReconnectThatWasInterruptedCarriesOnInTheBackground()
     {
         var id = await Connect();
-        app.Providers.Answer(TokenUrl, """{"error":"invalid_grant"}""", HttpStatusCode.BadRequest);
-        await app.SyncAfter(TimeSpan.FromDays(1));
-        app.Providers.Answer(TokenUrl, Tokens("refresh-2", "ada"));
+        app.AzureCli.Error = Expired;
+        var dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
+        app.AzureCli.Error = null;
         app.Time.Now += TimeSpan.FromMinutes(1);
-        var (connections, access) = (app.Get<ConnectionService>(), await SignIn(id));
+        var (connections, access) = (app.Get<ConnectionService>(), new Access { Settings = dashboard.Find(id).Settings });
         var account = await connections.Verify(app.Provider("azure"), access, default);
         using var leaving = new CancellationTokenSource();
-        // The page closes as soon as the new sign-in is saved.
+        // The page closes as soon as the account is saved.
         app.Get<SyncService>().Changed += leaving.Cancel;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connections.Reconnect(id, account, access, leaving.Token));
-        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromSeconds(15))).Alerts);
     }
 
     [Fact]
     public async Task SigningInAsSomeoneElseDoesNotSwitchAccounts()
     {
         var id = await Connect();
-        app.Providers.Answer(TokenUrl, Tokens("refresh-9", "grace"));
-        var (connections, access) = (app.Get<ConnectionService>(), await SignIn(id));
+        app.AzureCli.User = "grace@example.com";
+        var (connections, access) = (app.Get<ConnectionService>(), new Access());
         var account = await connections.Verify(app.Provider("azure"), access, default);
         var refusal = await Assert.ThrowsAsync<ProviderException>(() => connections.Reconnect(id, account, access, default));
         Assert.StartsWith("That belongs to grace@example.com, but this connection is for ada@example.com.", refusal.Message);
-        Assert.Equal("refresh-1", (await app.Dashboard()).Find(id).RefreshToken);
     }
 
     [Fact]
-    public async Task TheNewestRefreshTokenIsKept()
+    public async Task WorkingInAnotherDirectoryDoesNotSwitchDirectories()
     {
         var id = await Connect();
-        app.Providers.Answer(TokenUrl, (_, body) =>
-        {
-            Assert.Contains("refresh_token=refresh-1", body);
-            return FakeProviders.Json(Tokens("refresh-2", "ada"));
-        });
-        await app.SyncAfter(TimeSpan.FromHours(1));
-        Assert.Equal("refresh-2", (await app.Dashboard()).Find(id).RefreshToken);
+        app.AzureCli.Tenant = "another-tenant";
+        app.AzureCli.Commands.Clear();
+        var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
+        await app.Get<ConnectionService>().Choices(dashboard.Find(id), default);
+        Assert.Equal(["get-access-token --tenant example-tenant", "show", "get-access-token --tenant example-tenant"],
+            app.AzureCli.Commands.Select(command => command["account ".Length..command.IndexOf(" --output")]));
     }
 
-    [Fact]
-    public async Task IdsInTheSettingsFileWaitForASignIn()
+    [Theory]
+    [InlineData(FakeAzureCli.SignedOut, false, Problem.SignIn, "Please run 'az login' to setup account.")]
+    [InlineData(Expired, false, Problem.SignIn, "AADSTS700082: The refresh token has expired due to inactivity.")]
+    // Python can have something to say first.
+    [InlineData("C:\\x.py:1: UserWarning: Old.\r\n  warn()\r\nERROR: HTTPSConnectionPool: Max retries exceeded", false, Problem.Temporary,
+        "HTTPSConnectionPool: Max retries exceeded")]
+    [InlineData(Expired, true, Problem.Offline, "This PC is offline.")]
+    public async Task WhatTheAzureCliSaysIsSortedByWhatHelps(string error, bool isOffline, Problem problem, string message)
     {
-        app.FillIn("Azure", """{"TenantId":"example-tenant","ClientId":"example-client"}""");
-        var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromSeconds(15))).Alerts);
-        Assert.Equal(("Azure isn't connected yet.", "Sign in with Microsoft to finish.", "/connections/add/azure"), (alert.Title, alert.Detail, alert.Url));
-        var id = await Connect();
-        Assert.Empty((await app.SyncAfter(TimeSpan.FromSeconds(15))).Alerts);
-
-        // The sign-in belongs to that app registration, so it's never sent with another's ID.
-        app.Providers.Requests.Clear();
-        app.FillIn("Azure", """{"TenantId":"example-tenant","ClientId":"another-client"}""");
-        alert = Assert.Single((await app.SyncAfter(TimeSpan.FromDays(1))).Alerts);
-        Assert.Equal(("Azure isn't connected with its new settings yet.", $"/connections/{id}/reconnect"), (alert.Title, alert.Url));
-        Assert.Empty(app.Providers.Requests);
-    }
-
-    [Fact]
-    public async Task DisconnectingForgetsTheSignIn()
-    {
-        var id = await Connect();
-        await app.Get<ConnectionService>().Disconnect(id, default);
-        Assert.Null((await app.Dashboard()).Find(id).RefreshToken);
-        Assert.Empty(app.Get<SettingsFile>().Read(app.Provider("azure")));
+        (app.AzureCli.Error, app.Providers.IsOffline) = (error, isOffline);
+        var refusal = await Assert.ThrowsAsync<ProviderException>(Connect);
+        Assert.Equal((problem, message), (refusal.Problem, refusal.Message));
     }
 
     [Fact]

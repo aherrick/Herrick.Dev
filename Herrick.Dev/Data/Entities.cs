@@ -14,14 +14,11 @@ public sealed class Connection
 
     public string AccountName { get; set; }
 
-    /// <summary>What the user gave that isn't secret, such as a tenant ID or the sites to check.</summary>
+    /// <summary>What isn't secret, such as the sites to check or the Azure directory.</summary>
     public Dictionary<string, string> Settings { get; set; } = [];
 
     /// <summary>Stands for what the settings file said when this was connected, to notice when it says something else.</summary>
     public string SettingsMark { get; set; }
-
-    /// <summary>What keeps the user signed in to Microsoft. It's here because each sync replaces it.</summary>
-    public string RefreshToken { get; set; }
 
     /// <summary>The subscriptions, apps or repositories to show. Empty shows them all, new ones included.</summary>
     public List<string> Tracked { get; set; } = [];

@@ -130,17 +130,6 @@ public sealed partial class ServerTests : IAsyncLifetime
         Assert.Contains("There's nothing here", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync()));
     }
 
-    [Theory]
-    [InlineData("state=made-up&code=1")]
-    [InlineData("state=made-up&error=access_denied&error_description=No")]
-    [InlineData("")]
-    public async Task AMadeUpSignInGoesNowhere(string query)
-    {
-        var response = await http.GetAsync($"{app.Url}/oauth/callback?{query}");
-        Assert.Equal((HttpStatusCode.Redirect, "/connections/add/azure"), (response.StatusCode, response.Headers.Location.ToString()));
-        Assert.Empty(app.Providers.Requests);
-    }
-
     [Fact]
     public async Task StylesAndScriptsAreServed()
     {

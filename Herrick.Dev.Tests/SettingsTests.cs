@@ -32,10 +32,6 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal("""
             {
               "Port": 7342,
-              "Azure": {
-                "TenantId": "",
-                "ClientId": ""
-              },
               "GitHub": {
                 "Token": ""
               },

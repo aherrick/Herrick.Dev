@@ -18,7 +18,7 @@
     @if (connection.DisconnectedAt is null)
     {
         <SyncButton Wanted="(candidate, _) => candidate.Id == Id" />
-        @if (!Array.TrueForAll(provider.Fields, field => field.IsSetting))
+        @if (provider.SignsIn || !Array.TrueForAll(provider.Fields, field => field.IsSetting))
         {
             <a class="button" href="/connections/@Id/reconnect">@provider.Replace</a>
         }
@@ -26,7 +26,7 @@
         {
             <Anchor Href="@provider.ManageUrl" Class="button">Open account page</Anchor>
         }
-        <ConfirmButton Label="Disconnect" Question="Stop syncing and clear its keys from appsettings.json?" OnConfirm="Disconnect" />
+        <ConfirmButton Label="Disconnect" Question="@(provider.SignsIn ? "Stop syncing it?" : "Stop syncing and clear its keys from appsettings.json?")" OnConfirm="Disconnect" />
     }
     else
     {
@@ -277,14 +277,14 @@ else
     }
 
     string Next(Feed feed) => feed.Snapshot is null ? "Now"
-        : feed.Snapshot.Problem == Problem.SignIn ? "Once you replace it"
+        : feed.Snapshot.Problem == Problem.SignIn && !provider.SignsIn ? "Once you replace it"
         : Clock.Soon(feed.Snapshot.NextAttemptAt);
 
     Task Disconnect() => Try(() => Connections.Disconnect(Id, default));
 
     Task ListChoices() => Try(async () =>
     {
-        choices = await Connections.Choices(Id, default);
+        choices = await Connections.Choices(connection, default);
         tracked = connection.Tracked;
     });
 

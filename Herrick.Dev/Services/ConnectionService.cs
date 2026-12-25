@@ -6,7 +6,8 @@ namespace Herrick.Dev.Services;
 
 /// <summary>
 /// Adds, repairs and removes connections. A provider's part of the settings file is one account, connected for as long as
-/// it's filled in, so when the user changes the file or the connection, the other follows.
+/// it's filled in, so when the user changes the file or the connection, the other follows. One the user signs in to isn't in
+/// the file, so that's only connected and disconnected in the app.
 /// </summary>
 public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnumerable<Provider> providers, SettingsFile settings,
     SyncService sync, TimeProvider time)
@@ -30,7 +31,7 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
         settings.Refresh();
         await using var db = await databases.CreateDbContextAsync(ct);
         var connected = await db.Connections.AsNoTracking().Where(c => c.DisconnectedAt == null).ToListAsync(ct);
-        foreach (var provider in providers)
+        foreach (var provider in providers.Where(provider => !provider.SignsIn))
         {
             await Follow(provider, connected.Find(c => c.Provider == provider.Id), ct);
         }
@@ -81,8 +82,7 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
 
     static Alert Refused(Provider provider, Connection connection, ProviderException reason)
     {
-        // Azure's sign-in isn't in the file, so it can't have been rejected.
-        var detail = reason.Problem == Problem.SignIn && provider is not Azure ? $"{provider.Rejected} {reason.Message}" : reason.Message;
+        var detail = reason.Problem == Problem.SignIn ? $"{provider.Rejected} {reason.Message}" : reason.Message;
         return connection is null
             ? new(false, $"{provider.Name} isn't connected yet.", detail, $"Connect {provider.Name}", $"/connections/add/{provider.Id}")
             : new(true, $"{provider.Name} isn't connected with its new settings yet.", detail, provider.Replace, $"/connections/{connection.Id}/reconnect");
@@ -126,7 +126,6 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
         connection.AccountName = account.Name;
         connection.Settings = access.Settings;
         connection.SettingsMark = SettingsFile.Mark(settings.Read(provider));
-        connection.RefreshToken = access.RefreshToken;
         connection.Tracked = access.Tracked;
         connection.ConnectedAt = now;
         connection.DisconnectedAt = null;
@@ -206,17 +205,10 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
     }
 
     /// <summary>Lists what a connection can track.</summary>
-    public async Task<List<Choice>> Choices(int id, CancellationToken ct)
+    public async Task<List<Choice>> Choices(Connection connection, CancellationToken ct)
     {
-        using var turn = await sync.Lock(id, ct);
-        await using var db = await databases.CreateDbContextAsync(ct);
-        var connection = await db.Connections.SingleAsync(c => c.Id == id, ct);
         var provider = ProviderOf(connection);
-        var access = sync.Open(provider, connection);
-        var account = await Verify(provider, access, ct);
-        connection.RefreshToken = access.RefreshToken;
-        await db.SaveChangesAsync(ct);
-        return account.Choices;
+        return (await Verify(provider, sync.Open(provider, connection), ct)).Choices;
     }
 
     Provider ProviderOf(Connection connection) => providers.Single(provider => provider.Id == connection.Provider);
@@ -249,13 +241,12 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
 
     async Task Stop(int id, CancellationToken ct)
     {
-        // A sync that's under way could otherwise save a renewed sign-in after this removes it.
+        // A sync that's under way finishes first, so that nothing is recorded after this.
         using var turn = await sync.Lock(id, ct);
         await Update(id, connection =>
         {
             connection.DisconnectedAt = time.GetUtcNow();
             connection.SettingsMark = null;
-            connection.RefreshToken = null;
         }, ct);
     }
 

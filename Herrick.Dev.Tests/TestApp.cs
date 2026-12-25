@@ -29,10 +29,16 @@ public sealed class TestApp : IAsyncDisposable
     public TestApp(params string[] args)
     {
         this.args = args;
+        Network = new FakeNetwork(Providers);
+        AzureCli = new(Network);
         app = Build();
     }
 
+    Network Network { get; }
+
     public FakeProviders Providers { get; } = new();
+
+    public FakeAzureCli AzureCli { get; }
 
     public TestClock Time { get; } = new();
 
@@ -48,7 +54,8 @@ public sealed class TestApp : IAsyncDisposable
     {
         services.AddSingleton<HttpMessageHandler>(Providers);
         services.AddSingleton<TimeProvider>(Time);
-        services.AddSingleton<Network>(new FakeNetwork(Providers));
+        services.AddSingleton(Network);
+        services.AddSingleton<AzureCli>(AzureCli);
     });
 
     public T Get<T>() => app.Services.GetRequiredService<T>();
@@ -146,7 +153,7 @@ public sealed class FakeProviders : HttpMessageHandler
 {
     // Everything else the app sends has to be a GET. These only read, too.
     static readonly string[] ReadingPosts =
-        ["/oauth2/v2.0/token", "oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json"];
+        ["oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json"];
 
     readonly List<(string Part, Func<HttpRequestMessage, string, HttpResponseMessage> Answer)> answers = [];
 
@@ -178,5 +185,38 @@ public sealed class FakeProviders : HttpMessageHandler
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
         var (_, answer) = answers.Find(entry => url.Contains(entry.Part));
         return answer?.Invoke(request, body) ?? throw new InvalidOperationException($"The test has no answer for {url}");
+    }
+}
+
+/// <summary>The Azure CLI, signed in as whoever the test says.</summary>
+public sealed class FakeAzureCli(Network network) : AzureCli(network)
+{
+    public const string SignedOut = "ERROR: Please run 'az login' to setup account.\r\n";
+
+    public string User { get; set; } = "ada@example.com";
+
+    /// <summary>The directory the user is working in.</summary>
+    public string Tenant { get; set; } = "example-tenant";
+
+    /// <summary>What it says instead of handing out a token. Signing in clears it.</summary>
+    public string Error { get; set; }
+
+    public List<string> Commands { get; } = [];
+
+    protected override Task<(bool HasWorked, string Output, string Error)> Start(string arguments, CancellationToken ct)
+    {
+        lock (Commands)
+        {
+            Commands.Add(arguments);
+        }
+        if (arguments.StartsWith("login"))
+        {
+            Error = null;
+            return Task.FromResult((true, "[]", ""));
+        }
+        // Who's signed in is still known when the sign-in no longer works.
+        return Task.FromResult(arguments.StartsWith("account show") && Error != SignedOut
+            ? (true, $$$"""{"tenantId":"{{{Tenant}}}","user":{"name":"{{{User}}}","type":"user"}}""", "")
+            : (Error is null, """{"accessToken":"access"}""", Error));
     }
 }

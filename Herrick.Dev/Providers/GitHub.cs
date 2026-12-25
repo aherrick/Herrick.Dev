@@ -46,28 +46,14 @@ public sealed class GitHub(Api api) : Provider
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
         var user = await api.Send(Request("/user", access), ct);
-        using var response = await api.Respond(Request(Repositories(1), access), ct);
-        var repositories = (await Api.Read(response, ct)).AsArray().Where(IsActive);
+        var (repositories, _) = await Repositories(access, _ => true, int.MaxValue, ct);
         return new(user["id"].ToString(), (string)user["login"],
             [.. repositories.Select(repo => new Choice(repo["id"].ToString(), (string)repo["full_name"]))]);
     }
 
     async Task<SourceData> Builds(Access access, CancellationToken ct)
     {
-        var repositories = new List<JsonNode>();
-        DateTimeOffset? tokenExpires = null;
-        for (var page = 1; repositories.Count < Shown; page++)
-        {
-            using var response = await api.Respond(Request(Repositories(page), access), ct);
-            tokenExpires = TokenExpiry(response);
-            var batch = (await Api.Read(response, ct)).AsArray();
-            repositories.AddRange(batch.Where(repo => IsActive(repo) && access.Tracks(repo["id"].ToString())));
-            if (batch.Count < PageSize)
-            {
-                break;
-            }
-        }
-
+        var (repositories, tokenExpires) = await Repositories(access, access.Tracks, Shown, ct);
         var repos = await Task.WhenAll(repositories.Take(Shown).Select(repo => WithBuild(repo, access, ct)));
         // One repository can hide its builds. When they all do, it's the token that lacks access.
         if (repos.Length > 0 && repos.All(repo => repo.Build.Result == BuildResult.Unknown))
@@ -79,6 +65,26 @@ public sealed class GitHub(Api api) : Provider
             Repos = [.. repos],
             Renewals = tokenExpires is { } expires ? [new("GitHub token", RenewalKind.Token, expires, ManageUrl)] : []
         };
+    }
+
+    // The most recently pushed come first, so it stops asking for more once there are enough.
+    async Task<(List<JsonNode> Repositories, DateTimeOffset? TokenExpires)> Repositories(Access access, Func<string, bool> isWanted,
+        int enough, CancellationToken ct)
+    {
+        var repositories = new List<JsonNode>();
+        DateTimeOffset? tokenExpires = null;
+        for (var page = 1; repositories.Count < enough; page++)
+        {
+            using var response = await api.Respond(Request($"/user/repos?sort=pushed&per_page={PageSize}&page={page}", access), ct);
+            tokenExpires = TokenExpiry(response);
+            var batch = (await Api.Read(response, ct)).AsArray();
+            repositories.AddRange(batch.Where(repo => !(bool)repo["archived"] && isWanted(repo["id"].ToString())));
+            if (batch.Count < PageSize)
+            {
+                break;
+            }
+        }
+        return (repositories, tokenExpires);
     }
 
     async Task<Repo> WithBuild(JsonNode repo, Access access, CancellationToken ct) => new((string)repo["full_name"],
@@ -111,10 +117,6 @@ public sealed class GitHub(Api api) : Provider
         return new(result, conclusion, (string)run["name"], (string)run["head_branch"], (DateTimeOffset?)run["run_started_at"],
             (string)run["html_url"]);
     }
-
-    static bool IsActive(JsonNode repo) => !(bool)repo["archived"];
-
-    static string Repositories(int page) => $"/user/repos?sort=pushed&per_page={PageSize}&page={page}";
 
     // GitHub sends when a token expires with every answer, such as "2027-01-23 14:05:31 UTC".
     static DateTimeOffset? TokenExpiry(HttpResponseMessage response) =>

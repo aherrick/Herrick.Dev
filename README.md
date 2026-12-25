@@ -21,7 +21,6 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 ```json
 {
   "Port": 7342,
-  "Azure": { "TenantId": "", "ClientId": "" },
   "GitHub": { "Token": "" },
   "Apple": { "IssuerId": "", "KeyId": "", "PrivateKey": "" },
   "GooglePlay": { "ServiceAccountKey": "" },
@@ -33,6 +32,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 ```
 
 - Fill in a part to connect that account, and empty it to disconnect. Connecting and disconnecting in the dashboard changes this file for you.
+- Azure isn't in it, as you sign in to that in the dashboard.
 - Apple's `PrivateKey` is the text of the `.p8` file on one line, with a space or `\n` for each line break.
 - A `ServiceAccountKey` is Google's JSON file, pasted in as it is.
 - A new `Port` counts after a restart.
@@ -45,7 +45,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
-| Azure | This month's spending and your resources | An app registration of your own, then Microsoft's sign-in |
+| Azure | This month's spending and your resources | Microsoft's sign-in, through the Azure CLI |
 | GitHub | Last push and latest build of your 15 most recently pushed repositories | A fine-grained token that can read Actions |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google Play | Live versions, reviews and rollouts | A service account key |
@@ -56,11 +56,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 
 Under **Expenses**, add by hand what no provider reports, such as a membership or a domain.
 
-Azure's app registration is free, and only you use it. Register one for a single tenant, then enter its two IDs and sign in. On its **Authentication** page, add this as a custom redirect URI for **Mobile and desktop applications**:
-
-```text
-http://localhost:7342/oauth/callback
-```
+Azure needs the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows), Microsoft's free command-line tool (`winget install Microsoft.AzureCLI`). If you've used `az login` on this PC, you're signed in already. If not, the dashboard opens Microsoft's sign-in page for you. It shows the directory your current subscription is in: to use another one, pick a subscription there with `az account set` before you connect.
 
 ## What the numbers mean
 
@@ -71,7 +67,7 @@ http://localhost:7342/oauth/callback
 
 ## Your data
 
-Everything is in `%LOCALAPPDATA%\Herrick.Dev`: the settings, a database with your history and your Microsoft sign-in, and two weeks of logs. The app answers only your own PC, talks to each provider directly and has no telemetry.
+Everything is in `%LOCALAPPDATA%\Herrick.Dev`: the settings, a database with your history, and two weeks of logs. Your Azure sign-in stays with the Azure CLI. The app answers only your own PC, talks to each provider directly and has no telemetry.
 
 **Disconnect** removes an account's keys, and **Clear history** deletes the rest of it. Updating or uninstalling the app leaves the folder alone, so to remove everything, uninstall the app and delete it.
 

@@ -27,9 +27,11 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
     /// <summary>Syncs what's due, which after a restart is whatever came due in the meantime.</summary>
     public Task SyncDue(CancellationToken ct) => Sync(IsDue, ct);
 
-    // Once a key or sign-in is rejected, the account waits for the user to replace it instead of being asked again.
+    // Once a key is rejected, the account waits for the user to replace it instead of being asked again. A sign-in can come
+    // back without this app, so that's worth another look.
     public bool IsDue(Connection connection, Source source) =>
-        !connection.Snapshots.Exists(s => s.Problem == Problem.SignIn && s.AttemptedAt >= connection.ConnectedAt)
+        (ProviderOf(connection).SignsIn
+            || !connection.Snapshots.Exists(s => s.Problem == Problem.SignIn && s.AttemptedAt >= connection.ConnectedAt))
         && !(connection.Snapshots.Find(s => s.Source == source.Id)?.NextAttemptAt > time.GetUtcNow());
 
     /// <summary>Syncs the sources asked for now, whenever they were due.</summary>
@@ -49,7 +51,7 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         {
             return;
         }
-        var provider = providers.Single(p => p.Id == connection.Provider);
+        var provider = ProviderOf(connection);
         // What was just put in the settings file may be another account's, so it isn't used before that's been checked.
         if (connection.SettingsMark != SettingsFile.Mark(settings.Read(provider)))
         {
@@ -60,7 +62,6 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         foreach (var source in provider.SourcesFor(connection.Settings).Where(source => wanted(connection, source)).ToList())
         {
             var outcome = await Fetch(provider, source, access, ct);
-            connection.RefreshToken = access.RefreshToken;
             await Record(db, connection, source, outcome, ct);
             await db.SaveChangesAsync(ct);
             NotifyChanged();
@@ -71,12 +72,13 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         }
     }
 
+    Provider ProviderOf(Connection connection) => providers.Single(provider => provider.Id == connection.Provider);
+
     /// <summary>What a provider needs to answer for a saved account.</summary>
     public Access Open(Provider provider, Connection connection) => new()
     {
         Settings = connection.Settings,
         Secrets = Access.From(provider, settings.Read(provider)).Secrets,
-        RefreshToken = connection.RefreshToken,
         Tracked = connection.Tracked
     };
 
