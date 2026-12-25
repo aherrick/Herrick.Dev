@@ -15,7 +15,9 @@ public sealed class BalanceTests : IAsyncDisposable
         Credits(20);
         app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
         app.Providers.Answer("/customer/balance", """{"balance":50,"pending_balance":2}""");
-        app.Providers.Answer("/costs/export/json", """{"2026-11-30":{"Web Unlocker":9},"2026-12-01":{"Web Unlocker":1.5,"SERP API":0.25}}""");
+        app.Providers.Answer("/costs/export/json", """
+            {"2026-11-30":{"Web Unlocker":9},"total":{"Web Unlocker":10.5,"SERP API":0.25},"2026-12-01":{"Web Unlocker":1.5,"SERP API":0.25}}
+            """);
     }
 
     public ValueTask DisposeAsync() => app.DisposeAsync();

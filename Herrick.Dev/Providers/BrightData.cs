@@ -18,8 +18,8 @@ public sealed class BrightData(Api api, TimeProvider time) : Provider
 
     public override string[] Steps =>
     [
-        "In the Bright Data control panel, open Account settings and find API keys.",
-        "Create a key with the Finance permission, which can see billing and nothing else."
+        "In the Bright Data control panel, open Account settings, then Users and API keys. Each user can have only one key, so add a user for this, with the Finance permission.",
+        "Add an API key for that user, also with the Finance permission. It can see billing and nothing else. Copy it right away, as it's shown only once."
     ];
 
     public override string Charges => "Free.";
@@ -60,7 +60,8 @@ public sealed class BrightData(Api api, TimeProvider time) : Provider
         }, ct);
         return new()
         {
-            Costs = [.. days.AsObject().SelectMany(day => day.Value.AsObject().Select(product => new Cost(
+            // The sum of all days is among them, as "total".
+            Costs = [.. days.AsObject().Where(day => day.Key != "total").SelectMany(day => day.Value.AsObject().Select(product => new Cost(
                 DateOnly.Parse(day.Key, CultureInfo.InvariantCulture), product.Key, (decimal)product.Value, "USD")))],
             CostsSince = since
         };
