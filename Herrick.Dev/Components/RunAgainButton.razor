@@ -1,0 +1,30 @@
+@* Runs a failed build again. *@
+@inject ConnectionService Connections
+
+<button type="button" class="@Class" disabled="@isBusy" @onclick="Run">@(isBusy ? "Starting…" : "Run again")</button>
+@if (error is not null)
+{
+    <span class="small aside" role="alert">@error</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public Row<Build> Build { get; set; }
+    [Parameter] public string Class { get; set; }
+
+    string error;
+    bool isBusy;
+
+    async Task Run()
+    {
+        (isBusy, error) = (true, null);
+        try
+        {
+            await Connections.RunAgain(Build.Feed.Connection, Build.Item, default);
+        }
+        catch (ProviderException e)
+        {
+            error = e.Message;
+        }
+        isBusy = false;
+    }
+}

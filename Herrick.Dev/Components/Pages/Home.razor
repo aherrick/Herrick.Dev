@@ -35,7 +35,13 @@ else
                         }
                         else if (alert.Url is not null)
                         {
-                            <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
+                            <div class="buttons">
+                                @if (alert.Build is not null)
+                                {
+                                    <RunAgainButton @key="alert.Build.Item.Url" Build="alert.Build" />
+                                }
+                                <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
+                            </div>
                         }
                     </li>
                 }
@@ -189,7 +195,7 @@ else
                     <table>
                         <thead><tr><th scope="col">Repository</th><th scope="col">Last push</th><th scope="col">Latest builds</th></tr></thead>
                         <tbody>
-                            @foreach (var repo in Dashboard.Repos.Select(row => row.Item))
+                            @foreach (var (repo, feed) in Dashboard.Repos)
                             {
                                 <tr>
                                     <th scope="row">
@@ -204,7 +210,12 @@ else
                                         <div class="builds">
                                             @foreach (var build in repo.Builds)
                                             {
-                                                <Badge Kind="@Kind(build)"><Anchor Href="@build.Url">@build.Workflow</Anchor> <span class="muted">@Words(build)</span></Badge>
+                                                <Badge Kind="@Kind(build)"><Anchor Href="@build.Url">@build.Workflow</Anchor> <span class="muted">@Words(build)</span>&#32;
+                                                    @if (build.Result == BuildResult.Failed)
+                                                    {
+                                                        <RunAgainButton @key="build.Url" Build="new(build, feed)" Class="link muted small" />
+                                                    }
+                                                </Badge>
                                             }
                                             @if (repo.Builds.Count == 0)
                                             {

@@ -3,8 +3,8 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>
-/// A service the user can connect. It only reads. What it can show, the access that takes and how to set it up are all
-/// described here, so the pages need nothing of their own for a new provider.
+/// A service the user can connect. It only reads, unless the user runs a build again. What it can show, the access that
+/// takes and how to set it up are all described here, so the pages need nothing of their own for a new provider.
 /// </summary>
 public abstract class Provider
 {
@@ -19,6 +19,9 @@ public abstract class Provider
     public abstract string SetupUrl { get; }
 
     public abstract string[] Steps { get; }
+
+    /// <summary>What it does with the account besides reading.</summary>
+    public virtual string Changes => "Herrick.Dev only reads.";
 
     /// <summary>What the provider charges for being asked.</summary>
     public abstract string Charges { get; }
@@ -51,6 +54,9 @@ public abstract class Provider
     /// <param name="connection">The connection to repair, or null to add one.</param>
     /// <param name="show">Takes the code to enter there, from a provider that wants one.</param>
     public virtual Task SignIn(Connection connection, Action<SignInCode> show, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Runs a failed build again.</summary>
+    public virtual Task RunAgain(Build build, Access access, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Confirms whose credential it is, and lists what it can track.</summary>
     public abstract Task<Account> Verify(Access access, CancellationToken ct);

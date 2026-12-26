@@ -78,7 +78,7 @@ textarea { display: block; resize: vertical; }
 form p { margin-top: 4px; }
 .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); align-items: end; }
 .fields input, .fields select { max-width: none; }
-.fields .buttons { margin: 0; }
+.fields .buttons, .alerts .buttons { margin: 0; }
 .choices { max-height: 320px; overflow-y: auto; margin: 0 -4px 12px; padding: 0 4px; }
 .choices label { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 0; padding: 4px 0; }
 .choices input { width: auto; margin: 0; }
@@ -113,6 +113,8 @@ td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-al
 tr:has(+ .part) > * { border-bottom: 0; }
 .resources tbody th { min-width: 150px; white-space: normal; overflow-wrap: anywhere; }
 .resources .within > :first-child { padding-left: 20px; }
+.link { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
+.link:hover { background: none; text-decoration-color: currentColor; }
 .fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
 .fold:hover { background: none; text-decoration: underline; }
 .fold::before { content: "▸"; display: inline-block; width: 20px; }

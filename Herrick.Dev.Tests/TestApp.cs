@@ -153,9 +153,10 @@ public sealed class TestClock : TimeProvider
 /// <summary>Answers in place of every provider, with what the test says.</summary>
 public sealed class FakeProviders : HttpMessageHandler
 {
-    // Everything else the app sends has to be a GET. These only read, too.
-    static readonly string[] ReadingPosts =
-        ["oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json", "api.github.com/graphql"];
+    // Everything else the app sends has to be a GET. These only read, too, apart from the last, which runs a build again.
+    static readonly string[] Posts =
+        ["oauth2.googleapis.com/token", "Microsoft.CostManagement/query", "bigquery.googleapis.com", "/costs/export/json", "api.github.com/graphql",
+            "/rerun-failed-jobs"];
 
     readonly List<(string Part, Func<HttpRequestMessage, string, HttpResponseMessage> Answer)> answers = [];
 
@@ -175,7 +176,7 @@ public sealed class FakeProviders : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var url = request.RequestUri.ToString();
-        Assert.True(request.Method == HttpMethod.Get || ReadingPosts.Any(url.Contains), $"{request.Method} {url} might change something.");
+        Assert.True(request.Method == HttpMethod.Get || Posts.Any(url.Contains), $"{request.Method} {url} might change something.");
         lock (Requests)
         {
             Requests.Add(url);

@@ -27,6 +27,9 @@ public sealed record Alert(bool IsCritical, string Title, string Detail, string 
 
     /// <summary>The sources to sync again, when trying again is the thing to do.</summary>
     public Func<Connection, Source, bool> Retry { get; init; }
+
+    /// <summary>The failed build it's about, which can be run again.</summary>
+    public Row<Build> Build { get; init; }
 }
 
 /// <summary>Something that was paid for, such as a resource or a product.</summary>
@@ -416,7 +419,10 @@ public sealed class Dashboard
     IEnumerable<Alert> BuildAlerts(Row<Repo> row) => row.Item.Builds
         .Where(build => build.Result == BuildResult.Failed && clock.DayOf(build.At.Value) >= clock.Today.AddDays(-Week))
         .Select(build => new Alert(false, $"{build.Workflow} failed in {row.Item.Name}.",
-            $"{(build.Branch is null ? "Its latest run" : $"Its latest run on {build.Branch}")} was {clock.When(build.At.Value)}.", "Open build", build.Url));
+            $"{(build.Branch is null ? "Its latest run" : $"Its latest run on {build.Branch}")} was {clock.When(build.At.Value)}.", "Open build", build.Url)
+        {
+            Build = new(build, row.Feed)
+        });
 
     IEnumerable<Alert> RenewalAlerts(RenewalLine line)
     {

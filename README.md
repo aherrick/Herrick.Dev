@@ -2,7 +2,7 @@
 
 [![Test](https://github.com/aherrick/Herrick.Dev/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/aherrick/Herrick.Dev/actions/workflows/test.yml)
 
-A Windows tray app with a dashboard for the apps, websites and paid services you run. It shows what's live or in review, what you've spent this month and what needs you. It runs on your own PC with your own accounts, and it only reads.
+A Windows tray app with a dashboard for the apps, websites and paid services you run. It shows what's live or in review, what you've spent this month and what needs you. It runs on your own PC with your own accounts, and it only reads, unless you tell it to run a failed build again.
 
 ![The dashboard with made-up accounts: what needs attention, then apps, websites and spending](assets/home.png)
 
@@ -47,7 +47,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
-| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
+| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google Play | Live versions, reviews and rollouts | A service account key |
 | Google Cloud | This month's spending and your projects | A service account key, and a billing export to BigQuery for the spending |
@@ -62,6 +62,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 - Azure shows the directory your current subscription is in. For another one, pick a subscription there with `az account set` before you connect.
 - GitHub shows the account that's active in the GitHub CLI. For another one, use `gh auth switch` before you connect.
 - GitHub shows charges only to a sign-in that asked for them, so you get a code to enter on its page once. The permission is `user`, which covers your profile too, as there's none for billing alone. Everything else works without it.
+- **Run again** repeats only the jobs that failed, with the same code as before. To build newer code, push it or start the workflow on GitHub.
 - A repository gets a **VS Code** link when you have it cloned in a folder named `code`, `src`, `source`, `repos`, `git`, `dev` or `projects`, on a drive or in your user folder, or in `source\repos` or `Documents\GitHub` there.
 
 ## What the numbers mean

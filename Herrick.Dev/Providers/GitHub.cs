@@ -15,11 +15,12 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     const int Shown = 15;
     const int PageSize = 100;
 
-    // One request for a hundred workflows. GitHub's other API takes one for each.
+    // One request for a hundred workflows. GitHub's other API takes one for each. A build that's run again keeps the time it
+    // was created, and GitHub also updates old ones long after they ran, so only the jobs tell when it was.
     const string LatestRuns = """
         query($ids: [ID!]!) {
           nodes(ids: $ids) {
-            ... on Workflow { id name runs(first: 1) { nodes { url createdAt checkSuite { conclusion branch { name } } } } }
+            ... on Workflow { id name runs(first: 1) { nodes { url createdAt checkSuite { conclusion branch { name } checkRuns(first: 100) { nodes { completedAt } } } } } }
           }
         }
         """;
@@ -37,6 +38,8 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         "Install the GitHub CLI, GitHub's free command-line tool, unless you have it already.",
         "If it isn't signed in on this PC yet, or can't see your billing, you get a code to enter on GitHub's page."
     ];
+
+    public override string Changes => "Herrick.Dev only reads, unless you run a failed build again.";
 
     public override string Charges => "Free.";
 
@@ -175,8 +178,14 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
             "failure" or "timed_out" or "startup_failure" => BuildResult.Failed,
             _ => BuildResult.Other
         };
-        return new(result, conclusion, workflow, (string)suite["branch"]?["name"], (DateTimeOffset)run["createdAt"], (string)run["url"]);
+        // Those that didn't have to run again keep their time.
+        var ended = suite["checkRuns"]["nodes"].AsArray().Max(job => (DateTimeOffset?)job["completedAt"]);
+        return new(result, conclusion, workflow, (string)suite["branch"]?["name"], ended ?? (DateTimeOffset)run["createdAt"], (string)run["url"]);
     }
+
+    // Only the jobs that failed and those that waited for them, so that nothing that worked is deployed twice.
+    public override async Task RunAgain(Build build, Access access, CancellationToken ct) =>
+        await Send(HttpMethod.Post, $"/repos{new Uri(build.Url).AbsolutePath}/rerun-failed-jobs", access, ct);
 
     // From the start of last month, as GitHub adds to a day after it's over. What a plan includes is already taken off.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
@@ -202,9 +211,11 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         return new() { Costs = costs, CostsSince = since };
     }
 
-    async Task<JsonNode> Get(string path, Access access, CancellationToken ct)
+    Task<JsonNode> Get(string path, Access access, CancellationToken ct) => Send(HttpMethod.Get, path, access, ct);
+
+    async Task<JsonNode> Send(HttpMethod method, string path, Access access, CancellationToken ct)
     {
-        var request = Api.Request(HttpMethod.Get, "https://api.github.com" + path, access.Token ??= await Token(access, ct));
+        var request = Api.Request(method, "https://api.github.com" + path, access.Token ??= await Token(access, ct));
         request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
         return await api.Send(request, ct);
     }

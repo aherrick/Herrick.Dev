@@ -15,6 +15,9 @@ public sealed class GitHubTests : IAsyncDisposable
     // Every repository has these workflows. The first ran last, and one that's "never" ran didn't.
     readonly List<(string Name, string Conclusion)> workflows = [("CI", "SUCCESS")];
 
+    // When the jobs of every build ended.
+    string[] ended = [];
+
     public GitHubTests()
     {
         app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
@@ -45,7 +48,7 @@ public sealed class GitHubTests : IAsyncDisposable
         {
             url = $"https://github.com/ada/{repository}/actions/runs/{index}",
             createdAt = $"2026-12-15T{14 - index:00}:00:00Z",
-            checkSuite = new { conclusion, branch = new { name = "main" } }
+            checkSuite = new { conclusion, branch = new { name = "main" }, checkRuns = new { nodes = ended.Select(completedAt => new { completedAt }) } }
         };
         return new { id, name, runs = new { nodes = conclusion == "never" ? [] : new[] { run } } };
     }
@@ -165,6 +168,50 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal(("Its latest run on main was 8:00 AM.", "Open build", "https://github.com/ada/repo-1/actions/runs/1"),
             (dashboard.Alerts[0].Detail, dashboard.Alerts[0].Action, dashboard.Alerts[0].Url));
         Assert.Empty((await app.SyncAfter(TimeSpan.FromDays(8))).Alerts);
+    }
+
+    [Fact]
+    public async Task AFailedBuildCanBeRunAgain()
+    {
+        workflows.Add(("Release", "FAILURE"));
+        var build = Assert.Single((await Connect()).Alerts).Build;
+        app.Providers.Answer("/rerun-failed-jobs", (request, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            workflows[1] = ("Release", null);
+            return FakeProviders.Json("{}", HttpStatusCode.Created);
+        });
+        app.Providers.Requests.Clear();
+        await app.Get<ConnectionService>().RunAgain(build.Feed.Connection, build.Item, default);
+        Assert.Equal("https://api.github.com/repos/ada/repo-1/actions/runs/1/rerun-failed-jobs", app.Providers.Requests[0]);
+        // It shows right away, and what it costs wasn't asked for.
+        var dashboard = await app.Dashboard();
+        Assert.Equal(["CI Passed", "Release Running"], Assert.Single(dashboard.Repos).Item.Builds.Select(now => $"{now.Workflow} {now.Result}"));
+        Assert.Empty(dashboard.Alerts);
+        Assert.DoesNotContain(app.Providers.Requests, url => url.Contains("/billing/"));
+    }
+
+    [Fact]
+    public async Task WhyABuildCannotRunAgainIsWhatGitHubSays()
+    {
+        workflows[0] = ("CI", "FAILURE");
+        var build = Assert.Single((await Connect()).Alerts).Build;
+        app.Providers.Answer("/rerun-failed-jobs", """{"message":"This workflow run cannot be retried"}""", HttpStatusCode.Forbidden);
+        var refusal = await Assert.ThrowsAsync<ProviderException>(() =>
+            app.Get<ConnectionService>().RunAgain(build.Feed.Connection, build.Item, default));
+        Assert.Equal("This workflow run cannot be retried", refusal.Message);
+        Assert.Equal(BuildResult.Failed, Assert.Single(Assert.Single((await app.Dashboard()).Repos).Item.Builds).Result);
+    }
+
+    [Fact]
+    public async Task ABuildThatRanAgainShowsWhenThatWas()
+    {
+        // The first job is the one that ran again. It was created at 2:00 PM on December 15.
+        ended = ["2026-12-15T14:50:00Z", "2026-12-15T14:05:00Z", null];
+        Assert.Equal(DateTimeOffset.Parse("2026-12-15T14:50:00Z"), Assert.Single(Assert.Single((await Connect()).Repos).Item.Builds).At);
+        ended = [];
+        Assert.Equal(DateTimeOffset.Parse("2026-12-15T14:00:00Z"),
+            Assert.Single(Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Repos).Item.Builds).At);
     }
 
     [Fact]

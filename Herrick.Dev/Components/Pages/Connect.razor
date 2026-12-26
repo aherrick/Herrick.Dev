@@ -15,7 +15,7 @@
 <PageTitle>@title · Herrick.Dev</PageTitle>
 
 <h1><ProviderIcon Provider="provider" />@title</h1>
-<p class="muted">@(connection is null ? $"{provider.Shows}. Herrick.Dev only reads." : connection.AccountName)</p>
+<p class="muted">@(connection is null ? $"{provider.Shows}. {provider.Changes}" : connection.AccountName)</p>
 
 @if (error is not null)
 {

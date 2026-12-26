@@ -211,6 +211,22 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
         return (await Verify(provider, sync.Open(provider, connection), ct)).Choices;
     }
 
+    /// <summary>Runs a failed build again, then looks how it's doing.</summary>
+    public async Task RunAgain(Connection connection, Build build, CancellationToken ct)
+    {
+        var provider = ProviderOf(connection);
+        var access = sync.Open(provider, connection);
+        try
+        {
+            await provider.RunAgain(build, access, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            throw sync.Explain(e, provider, "build", access);
+        }
+        await sync.Sync((candidate, source) => candidate.Id == connection.Id && source.Section == Section.GitHub, ct);
+    }
+
     Provider ProviderOf(Connection connection) => providers.Single(provider => provider.Id == connection.Provider);
 
     public async Task Track(int id, List<string> tracked, CancellationToken ct)
