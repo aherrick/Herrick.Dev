@@ -238,6 +238,9 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
     public Task WarnBelow(int id, decimal balance, CancellationToken ct) =>
         Update(id, connection => connection.LowBalance = balance, ct);
 
+    public Task WarnAbove(int id, decimal budget, CancellationToken ct) =>
+        Update(id, connection => connection.Budget = budget, ct);
+
     async Task Update(int id, Action<Connection> change, CancellationToken ct)
     {
         await using var db = await databases.CreateDbContextAsync(ct);

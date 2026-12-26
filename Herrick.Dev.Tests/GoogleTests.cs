@@ -17,7 +17,7 @@ namespace Herrick.Dev.Tests;
 public sealed class GoogleTests : IAsyncDisposable
 {
     const string TokenUrl = "oauth2.googleapis.com/token";
-    const string Table = "example-project.billing.gcp_billing_export_v1_012345";
+    const string Dataset = "example-project.billing";
     static readonly string Key = RSA.Create(2048).ExportPkcs8PrivateKeyPem();
 
     readonly TestApp app = new();
@@ -27,16 +27,13 @@ public sealed class GoogleTests : IAsyncDisposable
         app.Providers.Answer(TokenUrl, """{"access_token":"google-token"}""");
         app.Providers.Answer("apps:search", """{"apps":[{"packageName":"com.example.tides","displayName":"Tides"}]}""");
         app.Providers.Answer("/tracks/", "{}");
-        app.Providers.Answer("projects:search", """
-            {"projects":[{"projectId":"example-project","displayName":"Example","state":"ACTIVE"},{"projectId":"gone","displayName":"Gone","state":"DELETE_REQUESTED"}]}
-            """);
     }
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
-    static Access Access(string table = null) => new()
+    static Access Access(string dataset = null) => new()
     {
-        Settings = table is null ? [] : new() { ["BillingTable"] = table },
+        Settings = dataset is null ? [] : new() { ["BillingDataset"] = dataset },
         Secrets = new()
         {
             ["ServiceAccountKey"] = JsonSerializer.Serialize(new
@@ -123,34 +120,33 @@ public sealed class GoogleTests : IAsyncDisposable
         Assert.Equal("Tides", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Apps).Item.Name);
     }
 
-    // What Google says about an API nobody turned on in the key's project.
-    void IsOff(string part) => app.Providers.Answer(part, """
-        {"error":{"code":403,"message":"This API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED",
-          "details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED"}]}}
-        """, HttpStatusCode.Forbidden);
-
-    [Theory]
-    [InlineData("apps:search", Section.Apps, Section.Resources, "No apps yet")]
-    [InlineData("projects:search", Section.Resources, Section.Apps, "No projects yet.")]
-    public async Task OnlyWhatIsSetUpShowsAndTheRestIsNoProblem(string part, Section missing, Section shown, string note)
+    [Fact]
+    public async Task WhoeverHasNoAppsCanLeaveGooglePlayOff()
     {
-        IsOff(part);
+        // What Google says about an API nobody turned on in the key's project.
+        app.Providers.Answer("apps:search", """
+            {"error":{"code":403,"message":"This API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED",
+              "details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED"}]}}
+            """, HttpStatusCode.Forbidden);
         var id = await app.Connect("google", Access());
         var dashboard = await app.Dashboard();
         Assert.Empty(dashboard.Alerts);
-        Assert.Empty(dashboard.Missing);
-        Assert.Equal((0, 1), (dashboard.FeedsFor(missing).Count, dashboard.FeedsFor(shown).Count));
+        Assert.Empty(dashboard.FeedsFor(Section.Apps));
         await app.Start();
-        Assert.Contains(note, await app.Read($"/connections/{id}"));
-        Assert.DoesNotContain(note, await app.Read("/"));
+        Assert.Contains("No apps yet", await app.Read($"/connections/{id}"));
+        Assert.DoesNotContain("No apps yet", await app.Read("/"));
     }
 
-    [Fact]
-    public async Task AnAccountThatWasRefusedIsStillAProblem()
+    [Theory]
+    [InlineData("apps:search", "Spending is current. Your account needs View app information in Play Console.")]
+    [InlineData("bigquery.googleapis.com", "Releases are current. Your account needs BigQuery Data Viewer and BigQuery Job User on the project with the billing export.")]
+    public async Task AccessThatIsTakenAwayIsStillAProblem(string part, string detail)
     {
-        app.Providers.Answer("projects:search", """{"error":{"code":403,"message":"Denied.","status":"PERMISSION_DENIED"}}""", HttpStatusCode.Forbidden);
-        await app.Connect("google", Access());
-        Assert.Equal("Releases are current. Your account needs the Browser role on each project.", Assert.Single((await app.Dashboard()).Alerts).Detail);
+        app.Providers.Answer("bigquery.googleapis.com", """{"jobComplete":true}""");
+        await app.Connect("google", Access(Dataset));
+        Assert.Empty((await app.Dashboard()).Alerts);
+        app.Providers.Answer(part, """{"error":{"code":403,"message":"Denied.","status":"PERMISSION_DENIED"}}""", HttpStatusCode.Forbidden);
+        Assert.Equal(detail, Assert.Single((await app.SyncAfter(TimeSpan.FromDays(1))).Alerts).Detail);
     }
 
     [Fact]
@@ -168,7 +164,7 @@ public sealed class GoogleTests : IAsyncDisposable
         Assert.Empty(dashboard.Alerts);
         dashboard = await app.SyncAfter(TimeSpan.FromMinutes(1));
         var alert = Assert.Single(dashboard.Alerts);
-        Assert.Equal(("Google is temporarily unavailable.", "Projects are current. Showing the last known releases from 10:00 AM.", "Retry now"),
+        Assert.Equal(("Google is temporarily unavailable.", "Showing the last known releases from 10:00 AM.", "Retry now"),
             (alert.Title, alert.Detail, alert.Action));
         Assert.Equal("2.0", Assert.Single(dashboard.Apps).Item.Live);
     }
@@ -200,7 +196,7 @@ public sealed class GoogleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task SpendingIsLeftOutUntilThereIsABillingTable()
+    public async Task SpendingIsLeftOutUntilItIsSetUp()
     {
         await app.Connect("google", Access());
         var dashboard = await app.Dashboard();
@@ -208,7 +204,19 @@ public sealed class GoogleTests : IAsyncDisposable
         Assert.Empty(dashboard.Spending);
         Assert.Empty(dashboard.Missing);
         Assert.Empty(dashboard.Alerts);
-        Assert.Equal(["Example"], Assert.Single(dashboard.FeedsFor(Section.Resources)).Snapshot.Data.Resources.Select(project => project.Name));
+    }
+
+    [Fact]
+    public async Task AnExportThatHasYetToBeginIsNoProblem()
+    {
+        app.Providers.Answer("bigquery.googleapis.com", """{"error":{"code":404,"message":"example-project:billing.gcp_billing_export_v1_* does not match any table.","status":"NOT_FOUND"}}""", HttpStatusCode.NotFound);
+        await app.Connect("google", Access(Dataset));
+        var dashboard = await app.Dashboard();
+        Assert.Empty(dashboard.Alerts);
+        Assert.Empty(dashboard.Missing);
+        Assert.Empty(Assert.Single(dashboard.Spending).ThisMonth);
+        app.Providers.Answer("bigquery.googleapis.com", """{"jobComplete":true,"rows":[{"f":[{"v":"2026-12-03"},{"v":"Example"},{"v":"USD"},{"v":"1.5"}]}]}""");
+        Assert.Equal("$1.50", Assert.Single((await app.SyncAfter(TimeSpan.FromDays(1))).Total).ToString());
     }
 
     // As 1.0.14 left it: Google Play and Google Cloud apart, in the settings file and in the database.
@@ -247,26 +255,32 @@ public sealed class GoogleTests : IAsyncDisposable
     [Fact]
     public async Task OlderConnectionsToBothBecomeOne()
     {
-        app.Providers.Answer("bigquery.googleapis.com", """{"jobComplete":true,"rows":[{"f":[{"v":"2026-12-03"},{"v":"Example"},{"v":"USD"},{"v":"1.5"}]}]}""");
+        string query = null;
+        app.Providers.Answer("bigquery.googleapis.com", (_, body) =>
+        {
+            query = body;
+            return FakeProviders.Json("""{"jobComplete":true,"rows":[{"f":[{"v":"2026-12-03"},{"v":"Example"},{"v":"USD"},{"v":"1.5"}]}]}""");
+        });
         var id = await app.Connect("google", Access());
-        await GoBack($$"""{"ServiceAccountKey":{{Access().Secrets["ServiceAccountKey"]}},"BillingTable":"{{Table}}"}""");
         await using (var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync())
         {
             var play = await db.Connections.AsNoTracking().SingleAsync();
             db.Connections.Add(new() { Provider = "googlecloud", AccountId = play.AccountId, AccountName = play.AccountName, ConnectedAt = play.ConnectedAt, Snapshots = [new() { Source = "projects" }] });
             await db.SaveChangesAsync();
         }
+        await GoBack($$"""{"ServiceAccountKey":{{Access().Secrets["ServiceAccountKey"]}},"BillingTable":"{{Dataset}}.gcp_billing_export_v1_012345"}""");
         await app.Restart();
         var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(1));
         Assert.Equal(id, Assert.Single(dashboard.Connections).Id);
         Assert.Empty(dashboard.Disconnected);
         Assert.Empty(dashboard.Alerts);
-        // The table came along.
+        // The export came along, without the table's own name.
         Assert.Equal("$1.50", Assert.Single(dashboard.Total).ToString());
+        Assert.Contains($"{Dataset}.gcp_billing_export_v1_*", query);
     }
 
     [Fact]
-    public async Task TheBillingTableCanBeAddedLater()
+    public async Task TheBillingExportCanBeAddedLater()
     {
         var id = await app.Connect("google", Access());
         string query = null;
@@ -279,23 +293,22 @@ public sealed class GoogleTests : IAsyncDisposable
                 """);
         });
         // As BigQuery writes it, with a colon.
-        var table = Table.Replace("example-project.", "example-project:");
-        await app.Get<ConnectionService>().Change((await app.Dashboard()).Find(id), new() { ["BillingTable"] = table }, default);
-        Assert.Equal(Access().Secrets, app.Get<SettingsFile>().Read(app.Provider("google")).Where(value => value.Key != "BillingTable"));
+        await app.Get<ConnectionService>().Change((await app.Dashboard()).Find(id), new() { ["BillingDataset"] = "example-project:billing" }, default);
+        Assert.Equal(Access().Secrets, app.Get<SettingsFile>().Read(app.Provider("google")).Where(value => value.Key != "BillingDataset"));
         var dashboard = await app.Dashboard();
         Assert.Equal("$1.25", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);
-        Assert.Contains(Table, query);
+        Assert.Contains($"{Dataset}.gcp_billing_export_v1_*", query);
         Assert.Contains("\"maximumBytesBilled\":\"10000000000\"", query);
     }
 
     [Theory]
     [InlineData("billing")]
-    [InlineData("example-project.billing.table` WHERE 1=1; DROP TABLE x; --")]
-    public async Task ATableIdThatIsNotOneIsRefused(string table)
+    [InlineData("example-project.billing` WHERE 1=1; DROP TABLE x; --")]
+    public async Task ADatasetThatIsNotOneIsRefused(string dataset)
     {
-        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("google", Access(table)));
-        Assert.Equal("The billing table's ID has three parts: project.dataset.table.", refusal.Message);
+        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("google", Access(dataset)));
+        Assert.Equal("The billing export's dataset has two parts: project.dataset.", refusal.Message);
     }
 
     [Fact]

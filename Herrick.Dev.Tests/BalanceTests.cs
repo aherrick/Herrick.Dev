@@ -136,6 +136,35 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AMonthOverItsBudgetNeedsAttentionUntilTheNext()
+    {
+        var id = await ConnectBrightData();
+        await app.Get<ConnectionService>().WarnAbove(id, 1.75m, default);
+        // It cost exactly that.
+        Assert.Empty((await app.Dashboard()).Alerts);
+        await app.Get<ConnectionService>().WarnAbove(id, 1.5m, default);
+        var alert = Assert.Single((await app.Dashboard()).Alerts);
+        Assert.Equal(("Bright Data has cost $1.75 this month.", "That's over your $1.50 budget.", "Change budget", $"/connections/{id}"),
+            (alert.Title, alert.Detail, alert.Action, alert.Url));
+        app.Providers.Answer("/costs/export/json", "{}");
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromDays(20))).Alerts);
+    }
+
+    [Fact]
+    public async Task ABudgetAlsoCoversWhatGoesOutOfABalance()
+    {
+        var id = await ConnectX();
+        await app.Get<ConnectionService>().WarnAbove(id, 2, default);
+        Credits(18);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        // Topped up in between, so it never runs low.
+        Credits(28);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Credits(27.5m);
+        Assert.Equal("X has cost $2.50 this month.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
+    }
+
+    [Fact]
     public async Task ReportedChargesSayWhatWasSpentLately()
     {
         // From December 15, a week goes back to December 9 and 30 days to November 16.

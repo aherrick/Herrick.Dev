@@ -24,7 +24,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 {
   "Port": 7342,
   "Apple": { "IssuerId": "", "KeyId": "", "PrivateKey": "" },
-  "Google": { "ServiceAccountKey": "", "BillingTable": "" },
+  "Google": { "ServiceAccountKey": "", "BillingDataset": "" },
   "X": { "BearerToken": "" },
   "BrightData": { "ApiKey": "" },
   "Websites": { "Pages": [], "Domains": [] }
@@ -48,7 +48,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
 | GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
-| Google | Live versions, reviews and rollouts on Google Play, and your Google Cloud projects with this month's spending. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
+| Google | Live versions, reviews and rollouts on Google Play, and what your Google Cloud projects cost this month. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
 | X | API credits left, and how fast they're used | An app's Bearer token |
 | Bright Data | Balance left and this month's charges | An API key with the Finance permission |
 | Websites | Whether your sites are up, and when their certificates and domains expire | A list of addresses |
@@ -68,6 +68,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 - Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases and balances, and daily for billing, Azure resources and expirations. **Refresh** checks one area now, and **Refresh all** every account.
 - Spending lists what each account charged you for, beside last month's: this month's eight largest, and the rest once you open them.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.
+- Set a **Budget** on an account's page, and it comes under **Needs attention** once a month costs more than that.
 - Under a prepaid balance is what you spent in the last 7 and 30 days. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.
 - Azure doesn't record when something was last used. **Last used** is the last day it counted any requests, connections, pulls or the like, up to 90 days back. Some things, such as an App Service plan, have no such count.
 - **Worth a look**, under Azure, lists what had no use in 30 days, apps that get hardly more than the 288 requests a day Azure sends to keep them awake, alert rules left behind by something you deleted, and whatever Microsoft ends its support for.

@@ -26,6 +26,9 @@ public sealed class Connection
     /// <summary>A prepaid balance under this needs attention. Zero turns the warning off.</summary>
     public decimal LowBalance { get; set; } = 5;
 
+    /// <summary>Charges over this in one month need attention. Zero turns the warning off.</summary>
+    public decimal Budget { get; set; }
+
     public DateTimeOffset ConnectedAt { get; set; }
 
     /// <summary>Set once disconnected, while the account's history is kept.</summary>

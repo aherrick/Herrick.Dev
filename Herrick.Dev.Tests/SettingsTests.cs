@@ -39,7 +39,7 @@ public sealed class SettingsTests : IAsyncDisposable
               },
               "Google": {
                 "ServiceAccountKey": "",
-                "BillingTable": ""
+                "BillingDataset": ""
               },
               "X": {
                 "BearerToken": ""

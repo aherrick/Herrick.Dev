@@ -59,6 +59,9 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.Property<string>("AccountName")
                     .HasColumnType("TEXT");
 
+                b.Property<decimal>("Budget")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("ConnectedAt")
                     .HasColumnType("INTEGER");
 

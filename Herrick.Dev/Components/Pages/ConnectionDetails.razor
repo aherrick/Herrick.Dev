@@ -146,6 +146,21 @@ else
             </form>
         </section>
     }
+
+    @if (provider.SourcesFor(connection.Settings).Any(source => source.Section == Section.Spending))
+    {
+        <section class="card">
+            <h2>Budget</h2>
+            <form @onsubmit="() => Connections.WarnAbove(Id, budget, default)">
+                <fieldset disabled="@(!RendererInfo.IsInteractive)">
+                    <label for="budget">Warn me when a month costs more than</label>
+                    <input id="budget" type="number" min="0" step="0.01" required @bind="budget" />
+                    <p class="muted small">In the currency you're charged in. Zero turns the warning off. It only warns you, nothing is stopped.</p>
+                    <button>Save</button>
+                </fieldset>
+            </form>
+        </section>
+    }
 }
 
 @code {
@@ -158,6 +173,7 @@ else
     List<Choice> choices;
     List<string> tracked;
     decimal lowBalance;
+    decimal budget;
     string error;
     bool isBusy;
     bool hasAsked;
@@ -181,7 +197,7 @@ else
         if (isFirst)
         {
             // Only the first time, so that a sync can't undo what's being typed.
-            lowBalance = connection.LowBalance;
+            (lowBalance, budget) = (connection.LowBalance, connection.Budget);
             ReadSettings();
         }
     }

@@ -6,16 +6,16 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>
-/// What Android apps have live on Google Play and in review, and Google Cloud projects with what they cost. One service
-/// account can see all of it, and nobody has to give it more than they want to see. Google has no API for costs: it exports
-/// them to a BigQuery table, so spending needs that export.
+/// What Android apps have live on Google Play and in review, and what Google Cloud projects cost. One service account can
+/// see both, and nobody has to set up more than they use. Google has no API for costs: it exports them to BigQuery, so
+/// spending needs that export.
 /// </summary>
 public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : Provider
 {
     const string Console = "https://console.cloud.google.com";
     const string PlayConsole = "https://play.google.com/console";
     const string ForApps = "Only for Android apps";
-    const string ForCloud = "Only for Google Cloud";
+    const string ForCloud = "Only for Google Cloud spending";
     const string Scopes = "https://www.googleapis.com/auth/androidpublisher https://www.googleapis.com/auth/playdeveloperreporting "
         + "https://www.googleapis.com/auth/cloud-platform.read-only";
 
@@ -27,7 +27,7 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
 
     public override string Name => "Google";
 
-    public override string Shows => "Your Android apps on Google Play, and your Google Cloud projects with month-to-date spending";
+    public override string Shows => "Your Android apps on Google Play, and what your Google Cloud projects cost this month";
 
     public override Step[] Steps =>
     [
@@ -41,11 +41,11 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
             "Open Play Console", $"{PlayConsole}/developers/users-and-permissions", ForApps),
         new("Under Give account-wide permissions, choose Give access and tick View app information. Leave everything else off and choose Invite user. Nobody has to accept the invitation.",
             Part: ForApps),
-        TurnOn("Cloud Resource Manager API", "cloudresourcemanager", ForCloud),
-        new("Give the address the Browser role on each project to show.", "Open IAM", $"{Console}/iam-admin/iam", ForCloud),
-        new("For spending, turn on the Standard usage cost export to BigQuery. Google starts filling the table within a day.",
+        new("Open Billing. Without an active billing account, Google can't charge you anything, so there's nothing to set up.", "Open Billing", $"{Console}/billing", ForCloud),
+        new("Under Billing export, turn on the export of the standard usage cost to BigQuery. Pick a project that uses that billing account, and create a dataset in it in the US or EU multi-region, so that last month's charges come along.",
             "Open Billing export", $"{Console}/billing/export", ForCloud),
-        new("Then give the address BigQuery Data Viewer on that table and BigQuery Job User on its project.", Part: ForCloud)
+        new("In that project, give the address the roles BigQuery Data Viewer and BigQuery Job User.", "Open IAM", $"{Console}/iam-admin/iam", ForCloud),
+        new("Enter the project and the dataset below. The first charges can take a day to show up.", Part: ForCloud)
     ];
 
     public override string Charges =>
@@ -54,7 +54,7 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
     public override Field[] Fields =>
     [
         GoogleKey.Field,
-        new("BillingTable", "Billing export table", "For spending. Copy the table's ID from BigQuery, such as my-project.billing.gcp_billing_export_v1_012345.")
+        new("BillingDataset", "Billing export dataset", "For Google Cloud spending. The project and the dataset, such as my-project.billing.")
         {
             IsOptional = true
         }
@@ -63,9 +63,8 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
     public override Source[] Sources =>
     [
         new("releases", "releases", Section.Apps, TimeSpan.FromHours(1), "View app information in Play Console", Releases),
-        new("projects", "projects", Section.Resources, TimeSpan.FromHours(1), "the Browser role on each project", Projects),
         new(Source.Spending, "spending", Section.Spending, TimeSpan.FromDays(1),
-            "BigQuery Data Viewer on the billing table and BigQuery Job User on its project", Spending) { Setting = "BillingTable" }
+            "BigQuery Data Viewer and BigQuery Job User on the project with the billing export", Spending) { Setting = "BillingDataset" }
     ];
 
     public override string ManageUrl => $"{Console}/iam-admin/serviceaccounts";
@@ -82,11 +81,12 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
-        // BigQuery shows the ID as project:dataset.table in places.
-        var table = access.Settings["BillingTable"] = access.Settings.GetValueOrDefault("BillingTable", "").Trim().Replace(':', '.');
-        if (table.Length > 0 && !TableId().IsMatch(table))
+        // BigQuery writes project:dataset in places, and the ID of the table inside starts with the same two.
+        var dataset = access.Settings["BillingDataset"] =
+            string.Join('.', access.Settings.GetValueOrDefault("BillingDataset", "").Trim().Replace(':', '.').Split('.').Take(2));
+        if (dataset.Length > 0 && !DatasetId().IsMatch(dataset))
         {
-            throw new ProviderException(Problem.Setup, "The billing table's ID has three parts: project.dataset.table.");
+            throw new ProviderException(Problem.Setup, "The billing export's dataset has two parts: project.dataset.");
         }
         return new(GoogleKey.Email(access), GoogleKey.Email(access), await Apps(access, ct));
     }
@@ -101,30 +101,27 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
         };
     }
 
-    async Task<List<Choice>> Apps(Access access, CancellationToken ct) =>
-        [.. (await Search("https://playdeveloperreporting.googleapis.com/v1beta1", "apps", access, ct))
-            .Select(app => new Choice((string)app["packageName"], (string)app["displayName"]))];
-
-    // Everything of one kind that the account sees. An API that's off, or access nobody gave, only means it isn't wanted.
-    async Task<List<JsonNode>> Search(string url, string kind, Access access, CancellationToken ct)
+    async Task<List<Choice>> Apps(Access access, CancellationToken ct)
     {
-        var found = new List<JsonNode>();
+        var apps = new List<Choice>();
         string next = null;
         do
         {
             try
             {
-                var page = await api.Get($"{url}/{kind}:search?pageSize=100&pageToken={next}", await key.Token(access, Scopes, ct), ct);
-                found.AddRange(page[kind]?.AsArray() ?? []);
+                var page = await api.Get($"https://playdeveloperreporting.googleapis.com/v1beta1/apps:search?pageSize=100&pageToken={next}",
+                    await key.Token(access, Scopes, ct), ct);
+                apps.AddRange((page["apps"]?.AsArray() ?? []).Select(app => new Choice((string)app["packageName"], (string)app["displayName"])));
                 next = (string)page["nextPageToken"];
             }
+            // Whoever has no apps leaves it off.
             catch (ProviderException e) when (e.Code == "SERVICE_DISABLED")
             {
                 return [];
             }
         }
         while (!string.IsNullOrEmpty(next));
-        return found;
+        return apps;
     }
 
     async Task<AppRelease> Release(Choice app, Access access, CancellationToken ct)
@@ -180,41 +177,36 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
         _ => ReleaseState.Draft
     };
 
-    async Task<SourceData> Projects(Access access, CancellationToken ct)
-    {
-        var projects = await Search("https://cloudresourcemanager.googleapis.com/v3", "projects", access, ct);
-        return new()
-        {
-            Resources = [.. projects.Where(project => (string)project["state"] == "ACTIVE")
-                .Select(project => new Resource((string)project["displayName"], "Project", (string)project["projectId"], null,
-                    $"{Console}/home/dashboard?project={(string)project["projectId"]}"))
-                .OrderBy(project => project.Name)],
-            Note = projects.Count == 0
-                ? "No projects yet. They show up once the Cloud Resource Manager API is on and the service account has the Browser role on them."
-                : null
-        };
-    }
-
     // From the start of last month, as Google revises charges too. Days are in Pacific time, as they are in its console.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
     {
-        var table = access.Settings["BillingTable"];
+        var dataset = access.Settings["BillingDataset"];
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
-        var answer = await api.Post($"https://bigquery.googleapis.com/bigquery/v2/projects/{table.Split('.')[0]}/queries",
-            await key.Token(access, Scopes, ct), new
-            {
-                useLegacySql = false,
-                timeoutMs = 25_000,
-                maximumBytesBilled = "10000000000",
-                query = $"""
-                    SELECT CAST(DATE(usage_start_time, 'America/Los_Angeles') AS STRING), IFNULL(project.name, 'Not tied to a project'), currency,
-                      SUM(cost) + SUM(IFNULL((SELECT SUM(credit.amount) FROM UNNEST(credits) AS credit), 0))
-                    FROM `{table}`
-                    WHERE usage_start_time >= TIMESTAMP('{since:yyyy-MM-dd}', 'America/Los_Angeles')
-                    GROUP BY 1, 2, 3
-                    """
-            }, ct);
+        JsonNode answer;
+        try
+        {
+            answer = await api.Post($"https://bigquery.googleapis.com/bigquery/v2/projects/{dataset.Split('.')[0]}/queries",
+                await key.Token(access, Scopes, ct), new
+                {
+                    useLegacySql = false,
+                    timeoutMs = 25_000,
+                    maximumBytesBilled = "10000000000",
+                    // Google makes one table for each billing account, and adds that one's ID to the name.
+                    query = $"""
+                        SELECT CAST(DATE(usage_start_time, 'America/Los_Angeles') AS STRING), IFNULL(project.name, 'Not tied to a project'), currency,
+                          SUM(cost) + SUM(IFNULL((SELECT SUM(credit.amount) FROM UNNEST(credits) AS credit), 0))
+                        FROM `{dataset}.gcp_billing_export_v1_*`
+                        WHERE usage_start_time >= TIMESTAMP('{since:yyyy-MM-dd}', 'America/Los_Angeles')
+                        GROUP BY 1, 2, 3
+                        """
+                }, ct);
+        }
+        // What BigQuery says until Google has made the first one.
+        catch (ProviderException e) when (e.Message.Contains("does not match any table"))
+        {
+            return new() { CostsSince = since, Note = "No charges yet. Google can take a day to begin the export." };
+        }
         if (!(bool)answer["jobComplete"])
         {
             throw new ProviderException(Problem.Temporary, "BigQuery took too long to answer.");
@@ -228,6 +220,6 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
         };
     }
 
-    [GeneratedRegex(@"^[a-z][a-z0-9-]+\.\w+\.[\w-]+$")]
-    private static partial Regex TableId();
+    [GeneratedRegex(@"^[a-z][a-z0-9-]+\.\w+$")]
+    private static partial Regex DatasetId();
 }

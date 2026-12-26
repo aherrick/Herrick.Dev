@@ -48,6 +48,9 @@ public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Mis
     /// <summary>Null when that isn't known.</summary>
     public List<Money> LastMonth { get; init; }
 
+    /// <summary>What a month can cost before it needs attention. Zero when there's no limit.</summary>
+    public decimal Budget { get; init; }
+
     /// <summary>What it's made of, the most expensive first. Empty when that isn't known.</summary>
     public List<Charge> Charges { get; init; } = [];
 }
@@ -243,11 +246,11 @@ public sealed class Dashboard
             var own = feeds.FindAll(feed => feed.Connection == connection);
             if (own.Find(feed => feed.Source.Id == Source.Spending) is { } spending)
             {
-                lines.Add(Charged(spending, costs));
+                lines.Add(Charged(spending, costs) with { Budget = connection.Budget });
             }
             else if (own.Find(feed => feed.Source.Id == Source.Balance) is { } balance)
             {
-                lines.Add(Used(balance, balances));
+                lines.Add(Used(balance, balances) with { Budget = connection.Budget });
             }
         }
 
@@ -350,6 +353,7 @@ public sealed class Dashboard
         alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
             $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
             "Add funds", line.Feed.Provider.TopUpUrl) { Key = $"{line.Name} balance" }));
+        alerts.AddRange(Spending.SelectMany(BudgetAlerts));
         alerts.AddRange(Renewals.SelectMany(RenewalAlerts));
         return alerts;
     }
@@ -460,6 +464,10 @@ public sealed class Dashboard
         {
             Build = new(build, row.Feed)
         });
+
+    static IEnumerable<Alert> BudgetAlerts(SpendingLine line) =>
+        (line.ThisMonth ?? []).Where(spent => line.Budget > 0 && spent.Amount > line.Budget).Select(spent => new Alert(false, $"{line.Name} has cost {spent} this month.",
+            $"That's over your {spent with { Amount = line.Budget }} budget.", "Change budget", line.Url) { Key = $"{line.Name} budget" });
 
     IEnumerable<Alert> RenewalAlerts(RenewalLine line)
     {

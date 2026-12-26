@@ -140,7 +140,7 @@ public sealed class SettingsFile
         root["Google"] = new JsonObject(root.Options)
         {
             ["ServiceAccountKey"] = Array.Find(keys, key => Text(key).Length > 0)?.DeepClone() ?? "",
-            ["BillingTable"] = cloud?["BillingTable"]?.DeepClone() ?? ""
+            ["BillingDataset"] = cloud?["BillingTable"]?.DeepClone() ?? ""
         };
     }
 
