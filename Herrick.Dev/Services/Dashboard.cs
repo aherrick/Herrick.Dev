@@ -41,7 +41,11 @@ public sealed record SpendingLine(string Name, List<Money> Amounts, string Missi
     public List<Charge> Charges { get; init; } = [];
 }
 
-public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow);
+public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow)
+{
+    /// <summary>What was spent lately, and over which period, such as "in the last 7 days".</summary>
+    public List<(Money Amount, string Period)> Spent { get; init; } = [];
+}
 
 /// <param name="Kind">What it is, such as "Domain".</param>
 /// <param name="Impact">What it means when the day comes.</param>
@@ -61,8 +65,8 @@ public sealed class Dashboard
     readonly List<Feed> feeds;
 
     /// <param name="known">Every connection with its snapshots, disconnected ones included.</param>
-    /// <param name="costs">This month's.</param>
-    /// <param name="balances">This month's, and for each connection the last one before.</param>
+    /// <param name="costs">The last 30 days', and this month's.</param>
+    /// <param name="balances">The same, and for each connection the last one before.</param>
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
     public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
         List<ManualEntry> entries, List<Alert> alerts, Clock clock)
@@ -77,7 +81,7 @@ public sealed class Dashboard
         Sites = Rows(data => data.Sites);
         Repos = Rows(data => data.Repos);
         Renewals = FindRenewals();
-        Balances = FindBalances();
+        Balances = FindBalances(costs, balances);
         Spending = FindSpending(costs, balances);
         Alerts = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical)];
     }
@@ -177,11 +181,36 @@ public sealed class Dashboard
             entry.Next(clock.Today), notice, cost, entry.Url is null ? "See expenses" : "Open page", entry.Url ?? "/expenses");
     }
 
-    List<BalanceLine> FindBalances() => [.. feeds.Where(feed => feed.Source.Id == Source.Balance).Select(feed =>
+    List<BalanceLine> FindBalances(List<DailyCost> costs, List<BalanceReading> balances) =>
+        [.. feeds.Where(feed => feed.Source.Id == Source.Balance).Select(feed =>
+        {
+            var amount = feed.Snapshot?.Data?.Balance;
+            return new BalanceLine(feed.Provider.Name, amount, feed, amount?.Amount < feed.Connection.LowBalance)
+            {
+                // Both begin with the first reading while that's more recent.
+                Spent = amount is null ? [] : [.. FindSpent(feed, costs, balances).Distinct()]
+            };
+        })];
+
+    // What was spent in the last 7 and 30 days: the charges where the provider reports them, and otherwise what the balance fell by.
+    IEnumerable<(Money, string)> FindSpent(Feed balance, List<DailyCost> costs, List<BalanceReading> balances)
     {
-        var amount = feed.Snapshot?.Data?.Balance;
-        return new BalanceLine(feed.Provider.Name, amount, feed, amount?.Amount < feed.Connection.LowBalance);
-    })];
+        var (connection, readings) = (balance.Connection, ReadingsOf(balance.Connection, balances));
+        var charges = feeds.Find(feed => feed.Connection == connection && feed.Source.Id == Source.Spending);
+        int[] periods = [Week, Month];
+        foreach (var days in periods)
+        {
+            var since = clock.Today.AddDays(1 - days);
+            // Nothing is known about a period that began after the last update.
+            if ((charges ?? balance).Snapshot?.SucceededAt is { } updated && clock.DayOf(updated) >= since)
+            {
+                yield return charges is null
+                    ? (Fallen(readings, since), readings[0].At <= clock.StartOf(since) ? $"in the last {days} days" : $"since {clock.When(readings[0].At)}")
+                    : (new(costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= since).Sum(cost => cost.Amount),
+                        balance.Snapshot.Data.Balance.Currency), $"in the last {days} days");
+            }
+        }
+    }
 
     List<SpendingLine> FindSpending(List<DailyCost> costs, List<BalanceReading> balances)
     {
@@ -229,11 +258,11 @@ public sealed class Dashboard
         }
         return MissingFrom(feed) is { } reason
             ? new(name, null, reason, page)
-            : Line(name, costs.Where(cost => cost.ConnectionId == connection.Id).Select(cost => (cost.Item, new Money(cost.Amount, cost.Currency))),
-                Since(feed), page);
+            : Line(name, costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.MonthStart)
+                .Select(cost => (cost.Item, new Money(cost.Amount, cost.Currency))), Since(feed), page);
     }
 
-    // What went out of a prepaid balance. When it rises, credit was bought, and that isn't spending yet.
+    // What went out of a prepaid balance.
     SpendingLine Used(Connection connection, List<BalanceReading> balances)
     {
         var (name, page) = (ProviderOf(connection).Name, PageOf(connection));
@@ -242,11 +271,18 @@ public sealed class Dashboard
         {
             return new(name, null, reason, page);
         }
-        var readings = balances.Where(reading => reading.ConnectionId == connection.Id).OrderBy(reading => reading.At).ToList();
-        var used = readings.Zip(readings.Skip(1), (before, after) => Math.Max(0, before.Amount - after.Amount)).Sum();
+        var readings = ReadingsOf(connection, balances);
         var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
-        return new(name, [new(used, readings[0].Currency)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page);
+        return new(name, [Fallen(readings, clock.MonthStart)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page);
     }
+
+    static List<BalanceReading> ReadingsOf(Connection connection, List<BalanceReading> balances) =>
+        [.. balances.Where(reading => reading.ConnectionId == connection.Id).OrderBy(reading => reading.At)];
+
+    // When a balance rises, credit was bought, and that isn't spending yet.
+    Money Fallen(List<BalanceReading> readings, DateOnly since) =>
+        new(readings.Zip(readings.Skip(1)).Where(pair => pair.Second.At >= clock.StartOf(since))
+            .Sum(pair => Math.Max(0, pair.First.Amount - pair.Second.Amount)), readings[0].Currency);
 
     static string PageOf(Connection connection) => $"/connections/{connection.Id}";
 

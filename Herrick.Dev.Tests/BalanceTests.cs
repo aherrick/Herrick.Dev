@@ -53,6 +53,40 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task WhatWasSpentIsWorkedOutFromHowTheBalanceFell()
+    {
+        await ConnectX();
+        Credits(19.5m);
+        Assert.Equal(["$0.50 since 10:00 AM"], Spent(await app.SyncAfter(TimeSpan.FromHours(1))));
+
+        // December 24. The $25 bought in between isn't spending.
+        Credits(44.5m);
+        await app.SyncAfter(TimeSpan.FromDays(8));
+        Credits(43.5m);
+        Assert.Equal(["$1.00 in the last 7 days", "$1.50 since Dec 15"], Spent(await app.SyncAfter(TimeSpan.FromDays(1))));
+
+        // January 18 is 30 days from December 20, which leaves out the first 50 cents.
+        Credits(43.25m);
+        Assert.Equal(["$0.25 in the last 7 days", "$1.25 in the last 30 days"], Spent(await app.SyncAfter(TimeSpan.FromDays(25))));
+    }
+
+    [Fact]
+    public async Task WhatWasSpentIsUnknownOnceItIsntUpdated()
+    {
+        await ConnectX();
+        Credits(19);
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        app.Providers.Answer("/2/usage/credits", "", HttpStatusCode.InternalServerError);
+        Assert.Equal(["$1.00 in the last 7 days", "$1.00 since Dec 15"], Spent(await app.SyncAfter(TimeSpan.FromDays(6))));
+        // Zero would be wrong for a week nobody knows anything about.
+        Assert.Equal(["$1.00 since Dec 15"], Spent(await app.SyncAfter(TimeSpan.FromDays(1))));
+        Assert.Empty(Spent(await app.SyncAfter(TimeSpan.FromDays(30))));
+    }
+
+    static List<string> Spent(Dashboard dashboard) =>
+        [.. Assert.Single(dashboard.Balances).Spent.Select(spent => $"{spent.Amount} {spent.Period}")];
+
+    [Fact]
     public async Task ABalanceThatStaysTheSameIsOnlyNotedOnce()
     {
         var id = await ConnectX();
@@ -84,6 +118,22 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ReportedChargesSayWhatWasSpentLately()
+    {
+        // From December 15, a week goes back to December 9 and 30 days to November 16.
+        app.Providers.Answer("/costs/export/json", """
+            {"2026-11-15":{"Web Unlocker":1000},"2026-11-16":{"Web Unlocker":100},"2026-12-08":{"Web Unlocker":10},"2026-12-09":{"Web Unlocker":1,"SERP API":0.5}}
+            """);
+        await ConnectBrightData();
+        var dashboard = await app.Dashboard();
+        Assert.Equal(["$1.50 in the last 7 days", "$111.50 in the last 30 days"], Spent(dashboard));
+        Assert.Equal("$11.50", Assert.Single(dashboard.Total).ToString());
+
+        app.Providers.Answer("/costs/export/json", "{}");
+        Assert.Equal(["$0.00 in the last 7 days", "$0.00 in the last 30 days"], Spent(await app.SyncAfter(TimeSpan.FromDays(60))));
+    }
+
+    [Fact]
     public async Task ABalanceThatNeverSyncedIsUnknownRatherThanZero()
     {
         app.Providers.Answer("/customer/balance", "", HttpStatusCode.InternalServerError);
@@ -95,6 +145,7 @@ public sealed class BalanceTests : IAsyncDisposable
         var balance = Assert.Single(dashboard.Balances);
         Assert.Null(balance.Amount);
         Assert.False(balance.IsLow);
+        Assert.Empty(balance.Spent);
     }
 
     [Fact]
@@ -103,6 +154,7 @@ public sealed class BalanceTests : IAsyncDisposable
         app.Providers.Answer("/costs/export/json", "", HttpStatusCode.BadGateway);
         await ConnectBrightData();
         Assert.Null((await app.Dashboard()).Total);
+        Assert.Empty(Spent(await app.Dashboard()));
         await ConnectX();
         var dashboard = await app.Dashboard();
         Assert.Equal("$0.00", Assert.Single(dashboard.Total).ToString());

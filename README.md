@@ -68,6 +68,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 - Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases and balances, and daily for billing, Azure resources and expirations. **Refresh** checks one area now, and **Refresh all** every account.
 - Spending lists what each account's charges are for, up to the eight largest. The account's own page has all of them, beside last month's.
+- Under a prepaid balance is what you spent in the last 7 and 30 days. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.
 - Azure doesn't record when something was last used. **Last used** is the last day it counted any requests, connections, pulls or the like, up to 90 days back. Some things, such as an App Service plan, have no such count.
 - **Worth a look**, on Azure's page, lists what had no use in 30 days, apps that get hardly more than the 288 requests a day Azure sends to keep them awake, alert rules left behind by something you deleted, and whatever Microsoft ends its support for.
 - When a check fails, the last good result stays, with its time. Something that never synced is **Unknown**, not $0. A total that leaves something out is **Partial**, and says what's missing.

@@ -138,6 +138,10 @@ else
                             }
                         </div>
                         <div class="value">@(line.Amount?.ToString() ?? "Unknown")</div>
+                        @foreach (var (amount, period) in line.Spent)
+                        {
+                            <div class="muted small">@amount spent @period</div>
+                        }
                     </div>
                 }
                 @if (Dashboard.DueSoon is { Count: > 0 } due)

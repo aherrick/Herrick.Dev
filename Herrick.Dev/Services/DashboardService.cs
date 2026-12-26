@@ -20,7 +20,9 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
     public async Task<Dashboard> Load()
     {
         await using var db = await databases.CreateDbContextAsync();
-        var (firstDay, start) = (clock.MonthStart, clock.StartOf(clock.MonthStart));
+        // That's this month too, even on its 31st.
+        var firstDay = clock.Today.AddDays(-30);
+        var start = clock.StartOf(firstDay);
         var earlier = await db.Balances.AsNoTracking().Where(b => b.At < start)
             .GroupBy(b => b.ConnectionId).Select(group => group.OrderByDescending(b => b.At).First()).ToListAsync();
         return new(
