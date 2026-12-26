@@ -24,7 +24,7 @@ public sealed class GooglePlay(Api api, GoogleKey key) : Provider
     [
         GoogleKey.Step,
         "In the same project, enable the Google Play Android Developer API and the Google Play Developer Reporting API.",
-        "In Play Console, open Users and permissions and invite the service account's email address with View app information (read-only)."
+        "In Play Console, choose the developer account that has your apps. Under Users and permissions, invite the service account's email address with View app information (read-only)."
     ];
 
     public override string Charges => "Free.";
@@ -61,7 +61,9 @@ public sealed class GooglePlay(Api api, GoogleKey key) : Provider
             next = (string)page["nextPageToken"];
         }
         while (!string.IsNullOrEmpty(next));
-        return apps;
+        // Google doesn't refuse an account that was never invited, or only by a developer account without apps.
+        return apps.Count > 0 ? apps : throw new ProviderException(Problem.Setup,
+            $"{GoogleKey.Email(access)} can't see any apps. Invite it in Play Console, in the developer account that has your apps.");
     }
 
     async Task<AppRelease> Release(Choice app, Access access, CancellationToken ct)

@@ -109,6 +109,18 @@ public sealed class GoogleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AnAccountThatSeesNoAppsSaysWhereToInviteIt()
+    {
+        const string Hint = "dashboard@example-project.iam.gserviceaccount.com can't see any apps. Invite it in Play Console, in the developer account that has your apps.";
+        await app.Connect("googleplay", Access());
+        app.Providers.Answer("apps:search", "{}");
+        Assert.Equal(Hint, (await Assert.ThrowsAsync<ProviderException>(() => app.Connect("googleplay", Access()))).Message);
+        // One that was connected already says so, too.
+        var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        Assert.Equal(("Google Play releases last updated 10:00 AM.", Hint, "Check connection"), (alert.Title, alert.Detail, alert.Action));
+    }
+
+    [Fact]
     public async Task AnOutageShowsTheLastKnownReleases()
     {
         Track("production", ("2.0", "PUBLISHED", 20));
