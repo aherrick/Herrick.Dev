@@ -21,6 +21,7 @@ a:hover { text-decoration-color: currentColor; }
 h1 { font-size: 20px; margin: 0 0 4px; }
 h1:focus { outline: none; }
 h2 { font-size: 16px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 0 0 8px; }
 p { margin: 0 0 12px; }
 ol, ul { margin: 0 0 12px; padding-left: 20px; }
 li { margin: 4px 0; overflow-wrap: anywhere; }
@@ -52,7 +53,7 @@ nav a.active { color: var(--ink); font-weight: 600; }
 .cards .card { margin: 0; text-decoration: none; }
 .cards .card:hover { border-color: var(--axis); }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
-.head h1, .head h2 { margin: 0; }
+.head h1, .head h2, .head h3 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
 .head select { width: auto; }
 .freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
@@ -91,6 +92,7 @@ form p { margin-top: 4px; }
 .badge.warning { color: #0b0b0b; background: var(--warning); }
 .badge.critical { color: #ffffff; background: var(--critical); }
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; color: #0b0b0b; background: var(--warning); }
+.tag.off { color: var(--ink-2); background: var(--wash); }
 
 .alerts { list-style: none; padding: 0; }
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
@@ -110,6 +112,7 @@ td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-al
 /* What makes up the amount above it. */
 .part > td { padding-top: 0; color: var(--ink-2); }
 .part > td:first-child { padding-left: 16px; white-space: normal; overflow-wrap: anywhere; }
+.part.within > td:first-child { padding-left: 36px; }
 tr:has(+ .part) > * { border-bottom: 0; }
 .resources tbody th { min-width: 150px; white-space: normal; overflow-wrap: anywhere; }
 .resources .within > :first-child { padding-left: 20px; }
@@ -117,6 +120,7 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .link:hover { background: none; text-decoration-color: currentColor; }
 .fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
 .fold:hover { background: none; text-decoration: underline; }
+.part .fold { color: inherit; font-weight: inherit; }
 .fold::before { content: "▸"; display: inline-block; width: 20px; }
 .fold[aria-expanded="true"]::before { content: "▾"; }
 .builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }

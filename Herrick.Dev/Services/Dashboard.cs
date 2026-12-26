@@ -33,13 +33,21 @@ public sealed record Alert(bool IsCritical, string Title, string Detail, string 
 }
 
 /// <summary>Something that was paid for, such as a resource or a product.</summary>
-public sealed record Charge(string Item, Money Amount);
-
-/// <param name="Amounts">Null when this month's charges aren't known, and empty when there are none yet.</param>
-/// <param name="Missing">What the figure leaves out, or null when it's complete.</param>
-/// <param name="Url">The page with everything about it.</param>
-public sealed record SpendingLine(string Name, List<Money> Amounts, string Missing, string Url)
+/// <param name="Resource">The ID of the resource, where the provider names one.</param>
+public sealed record Charge(string Item, string Resource, Money ThisMonth, Money LastMonth)
 {
+    /// <summary>The resource isn't there anymore.</summary>
+    public bool IsDeleted { get; init; }
+}
+
+/// <param name="ThisMonth">Null when this month's charges aren't known, and empty when there are none yet.</param>
+/// <param name="Missing">What that leaves out, or null when it's complete.</param>
+/// <param name="Url">The page to change it on.</param>
+public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Missing, string Url)
+{
+    /// <summary>Null when that isn't known.</summary>
+    public List<Money> LastMonth { get; init; }
+
     /// <summary>What it's made of, the most expensive first. Empty when that isn't known.</summary>
     public List<Charge> Charges { get; init; } = [];
 }
@@ -62,20 +70,23 @@ public sealed class Dashboard
 {
     const int Month = 30;
     const int Week = 7;
+    const int ReadingsShown = 50;
 
     readonly Clock clock;
     readonly List<Provider> providers;
     readonly List<Feed> feeds;
 
     /// <param name="known">Every connection with its snapshots, disconnected ones included.</param>
-    /// <param name="costs">The last 30 days', and this month's.</param>
+    /// <param name="costs">The last 30 days', this month's and last month's.</param>
     /// <param name="balances">The same, and for each connection the last one before.</param>
+    /// <param name="releases">The latest changes, the newest first.</param>
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
     public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
-        List<ManualEntry> entries, List<Alert> alerts, Clock clock)
+        List<ReleaseChange> releases, List<ManualEntry> entries, List<Alert> alerts, Clock clock)
     {
         this.clock = clock;
         this.providers = [.. providers];
+        Releases = releases;
         Entries = entries;
         Connections = known.FindAll(connection => connection.DisconnectedAt is null);
         Disconnected = known.FindAll(connection => connection.DisconnectedAt is not null);
@@ -85,6 +96,8 @@ public sealed class Dashboard
         Repos = Rows(data => data.Repos);
         Renewals = FindRenewals();
         Balances = FindBalances(costs, balances);
+        Readings = [.. Balances.SelectMany(line => ReadingsOf(line.Feed.Connection, balances).TakeLast(ReadingsShown)
+            .Select(reading => new Row<BalanceReading>(reading, line.Feed))).OrderByDescending(row => row.Item.At)];
         Spending = FindSpending(costs, balances);
         Alerts = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical)];
     }
@@ -108,6 +121,9 @@ public sealed class Dashboard
 
     public List<Row<AppRelease>> Apps { get; }
 
+    /// <summary>What changed in the stores, the newest first.</summary>
+    public List<ReleaseChange> Releases { get; }
+
     public List<Row<SiteCheck>> Sites { get; }
 
     public List<Row<Repo>> Repos { get; }
@@ -117,13 +133,16 @@ public sealed class Dashboard
 
     public List<BalanceLine> Balances { get; }
 
+    /// <summary>Each time a balance changed, the newest first.</summary>
+    public List<Row<BalanceReading>> Readings { get; }
+
     /// <summary>Month-to-date charges. Prepaid credit counts as it's used, never when it's bought.</summary>
     public List<SpendingLine> Spending { get; }
 
     /// <summary>Null when none of this month's charges are known.</summary>
-    public List<Money> Total => Spending.TrueForAll(line => line.Amounts is null)
+    public List<Money> Total => Spending.TrueForAll(line => line.ThisMonth is null)
         ? null
-        : Money.Total(Spending.SelectMany(line => line.Amounts ?? []));
+        : Money.Total(Spending.SelectMany(line => line.ThisMonth ?? []));
 
     /// <summary>What the total leaves out. It's only complete when this is empty.</summary>
     public List<string> Missing => [.. Spending.Where(line => line.Missing is not null).Select(line => $"{line.Name} ({line.Missing})")];
@@ -231,9 +250,10 @@ public sealed class Dashboard
             }
         }
 
-        var added = Entries.Where(entry => entry.Amount is not null)
-            .Select(entry => (Item: entry.Name, Amount: new Money(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency)))
-            .Where(charge => charge.Amount.Amount != 0).ToList();
+        var added = Entries.Where(entry => entry.Amount is not null).Select(entry => new Charge(entry.Name, null,
+                new(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency),
+                new(entry.Amount.Value * entry.Charges(clock.LastMonthStart, clock.MonthStart.AddDays(-1)), entry.Currency)))
+            .Where(charge => charge.ThisMonth.Amount != 0 || charge.LastMonth.Amount != 0).ToList();
         if (added.Count > 0)
         {
             lines.Add(Line("Added by hand", added, null, "/expenses"));
@@ -241,12 +261,17 @@ public sealed class Dashboard
         return lines;
     }
 
-    static SpendingLine Line(string name, IEnumerable<(string Item, Money Amount)> charges, string missing, string url)
+    static SpendingLine Line(string name, IEnumerable<Charge> charges, string missing, string url)
     {
-        List<Charge> all = [.. charges.GroupBy(charge => (charge.Item, charge.Amount.Currency))
-            .Select(group => new Charge(group.Key.Item, new(group.Sum(charge => charge.Amount.Amount), group.Key.Currency)))
-            .OrderByDescending(charge => charge.Amount.Amount)];
-        return new(name, Money.Total(all.Select(charge => charge.Amount)), missing, url) { Charges = all };
+        List<Charge> all = [.. charges.OrderByDescending(charge => charge.ThisMonth.Amount).ThenByDescending(charge => charge.LastMonth.Amount)];
+        return new(name, Sum(all.Select(charge => charge.ThisMonth)), missing, url)
+        {
+            LastMonth = Sum(all.Select(charge => charge.LastMonth)),
+            Charges = all
+        };
+
+        // A month without charges has none, rather than some that come to zero.
+        static List<Money> Sum(IEnumerable<Money> amounts) => Money.Total(amounts.Where(money => money.Amount != 0));
     }
 
     // What the provider says it charged.
@@ -259,10 +284,22 @@ public sealed class Dashboard
             var setting = Array.Find(ProviderOf(connection).Fields, field => field.Key == source.Setting);
             return new(name, null, $"needs a {setting.Label.ToLowerInvariant()}", page);
         }
-        return MissingFrom(feed) is { } reason
-            ? new(name, null, reason, page)
-            : Line(name, costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.MonthStart)
-                .Select(cost => (cost.Item, new Money(cost.Amount, cost.Currency))), Since(feed), page);
+        if (MissingFrom(feed) is { } reason)
+        {
+            return new(name, null, reason, page);
+        }
+        var listing = feeds.Find(f => f.Connection == connection && f.Source.Section == Section.Resources)?.Snapshot;
+        var listed = listing?.Data?.Resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Line(name, costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.LastMonthStart)
+            .GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
+            .Select(group => new Charge(group.Key.Item, group.Key.Resource,
+                new(group.Where(cost => cost.Date >= clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency),
+                new(group.Where(cost => cost.Date < clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency))
+            {
+                // One made since the resources were listed isn't among them either. Azure's days are in UTC.
+                IsDeleted = group.Key.Resource is not null && listed?.Contains(group.Key.Resource) == false
+                    && group.Min(cost => cost.Date) < DateOnly.FromDateTime(listing.SucceededAt.Value.UtcDateTime)
+            }), Since(feed), page);
     }
 
     // What went out of a prepaid balance.
@@ -276,7 +313,13 @@ public sealed class Dashboard
         }
         var readings = ReadingsOf(connection, balances);
         var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
-        return new(name, [Fallen(readings, clock.MonthStart)], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page);
+        var thisMonth = Fallen(readings, clock.MonthStart);
+        return new(name, [thisMonth], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page)
+        {
+            LastMonth = readings[0].At <= clock.StartOf(clock.LastMonthStart)
+                ? [thisMonth with { Amount = Fallen(readings, clock.LastMonthStart).Amount - thisMonth.Amount }]
+                : null
+        };
     }
 
     static List<BalanceReading> ReadingsOf(Connection connection, List<BalanceReading> balances) =>

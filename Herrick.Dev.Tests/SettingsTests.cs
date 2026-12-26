@@ -72,7 +72,7 @@ public sealed class SettingsTests : IAsyncDisposable
         FillInX("");
         dashboard = await app.SyncAfter(Moment);
         Assert.Empty(dashboard.Connections);
-        Assert.Single((await app.Get<DashboardService>().LoadHistory(Assert.Single(dashboard.Disconnected).Id)).Balances);
+        Assert.Single(await app.Balances(Assert.Single(dashboard.Disconnected).Id));
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class SettingsTests : IAsyncDisposable
         var dashboard = await app.SyncAfter(Moment);
         Assert.Equal(("Project 5678", 7), (Assert.Single(dashboard.Connections).AccountName, Assert.Single(dashboard.Balances).Amount.Amount));
         Assert.Equal(first, Assert.Single(dashboard.Disconnected).Id);
-        Assert.Equal([20], (await app.Get<DashboardService>().LoadHistory(first)).Balances.Select(reading => reading.Amount));
+        Assert.Equal([20], await app.Balances(first));
     }
 
     [Fact]

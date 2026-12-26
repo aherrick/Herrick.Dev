@@ -19,7 +19,7 @@
         </span>
         @if (feeds.Count > 0)
         {
-            <SyncButton Wanted="(_, source) => source.Section == Section" />
+            <SyncButton Wanted="(connection, source) => source.Section == Section && (Account is null || Account.Id == connection.Id)" />
         }
     </div>
     @ChildContent
@@ -29,6 +29,8 @@
     [CascadingParameter] public Dashboard Dashboard { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; }
     [Parameter, EditorRequired] public Section Section { get; set; }
+    /// <summary>The account it's about, or null when it brings together what several have.</summary>
+    [Parameter] public Connection Account { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; }
 
     List<Feed> feeds = [];
@@ -36,7 +38,7 @@
 
     protected override void OnParametersSet()
     {
-        feeds = Dashboard.FeedsFor(Section);
+        feeds = Dashboard.FeedsFor(Section).FindAll(feed => Account is null || Account == feed.Connection);
         synced = feeds.FindAll(feed => !feed.IsUnknown && !feed.HasProblem);
     }
 }

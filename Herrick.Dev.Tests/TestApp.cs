@@ -2,11 +2,13 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 // Every test has an app, a port and a data folder of its own, so they can all run at once.
@@ -18,7 +20,7 @@ namespace Herrick.Dev.Tests;
 /// The whole app, with fake providers, a clock to move and a data folder of its own. It only listens or syncs when a test
 /// says so, and nothing reaches a real provider.
 /// </summary>
-public sealed class TestApp : IAsyncDisposable
+public sealed partial class TestApp : IAsyncDisposable
 {
     static TestApp() => CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
 
@@ -66,6 +68,13 @@ public sealed class TestApp : IAsyncDisposable
 
     public Task<Dashboard> Dashboard() => Get<DashboardService>().Load();
 
+    /// <summary>The balances on record for an account, connected or not.</summary>
+    public async Task<List<decimal>> Balances(int id)
+    {
+        await using var db = await Get<IDbContextFactory<AppDb>>().CreateDbContextAsync();
+        return await db.Balances.Where(reading => reading.ConnectionId == id).Select(reading => reading.Amount).ToListAsync();
+    }
+
     /// <summary>Lets some time pass, then does what the app does in the background every few seconds.</summary>
     public async Task<Dashboard> SyncAfter(TimeSpan time)
     {
@@ -84,6 +93,17 @@ public sealed class TestApp : IAsyncDisposable
 
     /// <summary>Listens and syncs, as it does for a user.</summary>
     public Task Start() => app.StartAsync();
+
+    [GeneratedRegex("<[^>]*>|\\s+")]
+    private static partial Regex Markup();
+
+    /// <summary>What a page says, without its markup, once the app has started.</summary>
+    public async Task<string> Read(string page)
+    {
+        using var http = new HttpClient();
+        var text = Markup().Replace(WebUtility.HtmlDecode(await http.GetStringAsync(Url + page)), " ");
+        return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
 
     /// <summary>Closes the app and opens it again with the same data.</summary>
     public async Task Restart()

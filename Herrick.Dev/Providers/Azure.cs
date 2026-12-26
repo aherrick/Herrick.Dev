@@ -239,7 +239,8 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
                 costs.AddRange(page["rows"].AsArray().Where(row => (decimal)row[amount] != 0).Select(row => new Cost(
                     DateOnly.ParseExact(row[date].ToString(), "yyyyMMdd", CultureInfo.InvariantCulture),
                     Cost.For((string)row[resource], (string)row[service]), (decimal)row[amount], (string)row[currency],
-                    (string)row[resource] is { Length: > 0 } id ? id : null)));
+                    // Only what's in a resource group is listed with the resources.
+                    (string)row[resource] is { } id && id.Contains("/resourceGroups/", StringComparison.OrdinalIgnoreCase) ? id : null)));
                 url = (string)page["nextLink"];
             }
         }

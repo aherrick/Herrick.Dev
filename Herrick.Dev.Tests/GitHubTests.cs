@@ -262,10 +262,10 @@ public sealed class GitHubTests : IAsyncDisposable
             """);
         var dashboard = await Connect();
         Assert.Equal("$7.40", Assert.Single(dashboard.Total).ToString());
-        Assert.Equal(["Copilot Premium Request $4.40", "site (Actions Linux) $3.00"],
-            Assert.Single(dashboard.Spending).Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
-        var costs = (await app.Get<DashboardService>().LoadHistory(dashboard.Connections[0].Id)).Costs;
-        Assert.Equal(["$4.40 $0.00", "$3.00 $5.00"], costs.Select(cost => $"{cost.ThisMonth} {cost.LastMonth}"));
+        var line = Assert.Single(dashboard.Spending);
+        Assert.Equal(["Copilot Premium Request $4.40 $0.00", "site (Actions Linux) $3.00 $5.00"],
+            line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));
+        Assert.Equal("$5.00", Assert.Single(line.LastMonth).ToString());
     }
 
     [Fact]

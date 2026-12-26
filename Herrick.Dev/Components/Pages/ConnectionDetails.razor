@@ -1,11 +1,10 @@
 @page "/connections/{Id:int}"
 @inject ConnectionService Connections
-@inject DashboardService Dashboards
 @inject SettingsFile Settings
 @inject NavigationManager Navigation
 @inject Clock Clock
 
-@if (connection is null || history is null)
+@if (connection is null)
 {
     return;
 }
@@ -42,12 +41,12 @@
 
 @if (connection.DisconnectedAt is { } since)
 {
-    <p>Disconnected @Clock.When(since). Its history stays until you clear it.</p>
+    <p>Disconnected @Clock.When(since). Its history stays until you clear it. Connect it again to see it.</p>
 }
 else
 {
     <section class="card">
-        <h2>Data</h2>
+        <h2>Sync status</h2>
         <div class="table-wrap">
             <table>
                 <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Updated</th><th scope="col">Next check</th></tr></thead>
@@ -145,81 +144,12 @@ else
     }
 }
 
-@if (resources.Count > 0)
-{
-    <ResourceList Resources="resources" Costs="history.Costs" />
-}
-
-@if (otherCosts.Count > 0)
-{
-    <section class="card">
-        <h2>@(otherCosts.Count < history.Costs.Count ? "Other charges" : "Charges")</h2>
-        <div class="table-wrap">
-            <table class="figures">
-                <thead><tr><th scope="col">For</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
-                <tbody>
-                    @foreach (var cost in otherCosts)
-                    {
-                        <tr><th scope="row">@cost.Item</th><td>@cost.ThisMonth</td><td>@cost.LastMonth</td></tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
-}
-
-@if (history.Balances.Count > 0)
-{
-    <section class="card">
-        <h2>Balance history</h2>
-        <div class="table-wrap">
-            <table class="figures">
-                <thead><tr><th scope="col">Changed</th><th scope="col">Balance</th></tr></thead>
-                <tbody>
-                    @foreach (var reading in history.Balances)
-                    {
-                        <tr><th scope="row" class="cap">@Clock.When(reading.At)</th><td>@(new Money(reading.Amount, reading.Currency))</td></tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
-}
-
-@if (history.Releases.Count > 0)
-{
-    <section class="card">
-        <h2>Release history</h2>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Seen</th><th scope="col">Live</th><th scope="col">Next</th><th scope="col">Status</th></tr></thead>
-                <tbody>
-                    @foreach (var change in history.Releases)
-                    {
-                        <tr>
-                            <th scope="row">@change.App</th>
-                            <td>@change.Store</td>
-                            <td class="cap">@Clock.When(change.At)</td>
-                            <td>@(change.Live ?? "–")</td>
-                            <td>@(change.Next ?? "–")</td>
-                            <td><ReleaseBadge State="change.State" /></td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
-}
-
 @code {
     [CascadingParameter] public Dashboard Dashboard { get; set; }
     [Parameter] public int Id { get; set; }
 
     Connection connection;
     Provider provider;
-    History history;
-    List<Resource> resources = [];
-    List<ItemCost> otherCosts = [];
     Dictionary<string, string> values = [];
     List<Choice> choices;
     List<string> tracked;
@@ -234,7 +164,7 @@ else
 
     bool isSaved => tracked is not null && connection.Tracked.ToHashSet().SetEquals(tracked);
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
         var isFirst = connection is null;
         connection = Dashboard.Find(Id);
@@ -244,17 +174,12 @@ else
             return;
         }
         provider = Dashboard.ProviderOf(connection);
-        resources = [.. connection.Snapshots.SelectMany(snapshot => snapshot.Data?.Resources ?? [])];
         if (isFirst)
         {
             // Only the first time, so that a sync can't undo what's being typed.
             lowBalance = connection.LowBalance;
             ReadSettings();
         }
-        history = await Dashboards.LoadHistory(Id);
-        // What a resource costs is shown beside it.
-        var listed = resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        otherCosts = history.Costs.FindAll(cost => cost.Resource is null || !listed.Contains(cost.Resource));
     }
 
     // Not any sooner, as the page is drawn once before it's connected to the browser. That would ask the provider twice.

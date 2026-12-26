@@ -153,7 +153,7 @@ public sealed class SyncTests : IAsyncDisposable
             """);
         Version("WAITING_FOR_REVIEW");
         using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
-        var id = await app.Connect("apple", new()
+        await app.Connect("apple", new()
         {
             Settings = new() { ["IssuerId"] = "11111111-2222-3333-4444-555555555555", ["KeyId"] = "TESTKEY123" },
             Secrets = new() { ["PrivateKey"] = key.ExportPkcs8PrivateKeyPem() }
@@ -163,9 +163,11 @@ public sealed class SyncTests : IAsyncDisposable
         Version("IN_REVIEW");
         await app.SyncAfter(TimeSpan.FromMinutes(10));
         Version("READY_FOR_DISTRIBUTION");
-        await app.SyncAfter(TimeSpan.FromMinutes(10));
-        var changes = (await app.Get<DashboardService>().LoadHistory(id)).Releases;
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(10));
         Assert.Equal([(ReleaseState.Live, "1.0", null), (ReleaseState.InReview, null, "1.0")],
-            changes.Select(change => (change.State, change.Live, change.Next)));
+            dashboard.Releases.Select(change => (change.State, change.Live, change.Next)));
+        // Those of an account that's gone don't show.
+        await app.Get<ConnectionService>().Disconnect(dashboard.Connections[0].Id, default);
+        Assert.Empty((await app.Dashboard()).Releases);
     }
 }

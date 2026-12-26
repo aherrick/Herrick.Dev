@@ -78,6 +78,30 @@ else
                     </table>
                 </div>
             }
+            @if (Dashboard.Releases.Count > 0)
+            {
+                <details>
+                    <summary>Release history</summary>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Seen</th><th scope="col">Live</th><th scope="col">Next</th><th scope="col">Status</th></tr></thead>
+                            <tbody>
+                                @foreach (var change in Dashboard.Releases)
+                                {
+                                    <tr>
+                                        <th scope="row">@change.App</th>
+                                        <td>@change.Store</td>
+                                        <td class="cap">@Clock.When(change.At)</td>
+                                        <td>@(change.Live ?? "–")</td>
+                                        <td>@(change.Next ?? "–")</td>
+                                        <td><ReleaseBadge State="change.State" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
         </Panel>
     }
 
@@ -162,26 +186,59 @@ else
             {
                 <div class="table-wrap">
                     <table class="figures">
-                        <thead><tr><th scope="col">This month</th><th scope="col">Charges</th></tr></thead>
+                        <thead><tr><th scope="col">Charges</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
                         <tbody>
                             @foreach (var line in Dashboard.Spending)
                             {
-                                <tr><th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th><td>@Amounts(line.Amounts)</td></tr>
-                                @foreach (var charge in line.Charges.Take(Largest))
+                                var largest = line.Charges.TakeWhile(charge => charge.ThisMonth.Amount > 0).Take(Largest).ToList();
+                                var rest = line.Charges.Skip(largest.Count).ToList();
+                                // One more takes no more room than a row that says so.
+                                if (rest.Count == 1)
                                 {
-                                    <tr class="part"><td>@charge.Item</td><td>@charge.Amount</td></tr>
+                                    (largest, rest) = (line.Charges, []);
                                 }
-                                @if (line.Charges.Skip(Largest).ToList() is { Count: > 0 } rest)
+                                <tr><th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th><td>@Amounts(line.ThisMonth)</td><td>@Amounts(line.LastMonth, "None")</td></tr>
+                                @foreach (var charge in largest)
                                 {
+                                    @Row(charge, "part")
+                                }
+                                @if (rest.Count > 0)
+                                {
+                                    var isOpen = open.Contains(line.Name);
                                     <tr class="part">
-                                        <td><Anchor Href="@line.Url">@rest.Count more</Anchor></td>
-                                        <td>@Amounts(Money.Total(rest.Select(charge => charge.Amount)))</td>
+                                        <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(line.Name)">@rest.Count @(largest.Count > 0 ? "more" : "charges")</button></td>
+                                        <td>@Sum(rest.Select(charge => charge.ThisMonth))</td>
+                                        <td>@Sum(rest.Select(charge => charge.LastMonth))</td>
                                     </tr>
+                                    @if (isOpen)
+                                    {
+                                        @foreach (var charge in rest)
+                                        {
+                                            @Row(charge, "part within")
+                                        }
+                                    }
                                 }
                             }
                         </tbody>
                     </table>
                 </div>
+            }
+            @if (Dashboard.Readings.Count > 0)
+            {
+                <details>
+                    <summary>Balance history</summary>
+                    <div class="table-wrap">
+                        <table class="figures">
+                            <thead><tr><th scope="col">Account</th><th scope="col">Changed</th><th scope="col">Balance</th></tr></thead>
+                            <tbody>
+                                @foreach (var (reading, feed) in Dashboard.Readings)
+                                {
+                                    <tr><th scope="row">@feed.Provider.Name</th><td class="cap">@Clock.When(reading.At)</td><td>@(new Money(reading.Amount, reading.Currency))</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
             }
         </Panel>
     }
@@ -232,6 +289,16 @@ else
         </Panel>
     }
 
+    @foreach (var feed in Dashboard.FeedsFor(Section.Resources))
+    {
+        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.Resources" Account="feed.Connection">
+            @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
+            {
+                <ResourceList Resources="resources" Charges="Dashboard.Spending.Find(line => line.Name == feed.Provider.Name).Charges" />
+            }
+        </Panel>
+    }
+
     @if (Has(Section.Renewals))
     {
         <Panel Title="Renewals" Section="Section.Renewals">
@@ -256,6 +323,7 @@ else
 
     [CascadingParameter] public Dashboard Dashboard { get; set; }
 
+    readonly HashSet<string> open = [];
     List<RenewalLine> soon = [];
     List<RenewalLine> later = [];
     Dictionary<string, string> clones = [];
@@ -273,9 +341,19 @@ else
         || (section == Section.Spending && Dashboard.Spending.Count > 0)
         || (section == Section.Renewals && Dashboard.Renewals.Count > 0);
 
+    void Fold(string account)
+    {
+        if (!open.Remove(account))
+        {
+            open.Add(account);
+        }
+    }
+
     string Day(DateOnly day) => $"{Clock.Date(day)} ({Clock.Until(day)})";
 
-    static string Amounts(List<Money> amounts) => amounts is null ? "Unknown" : amounts.Count == 0 ? "None yet" : string.Join(" + ", amounts);
+    static string Amounts(List<Money> amounts, string none = "None yet") => amounts is null ? "Unknown" : amounts.Count == 0 ? none : string.Join(" + ", amounts);
+
+    static string Sum(IEnumerable<Money> amounts) => Amounts(Money.Total(amounts.Where(money => money.Amount != 0)), "–");
 
     static string Kind(Build build) => build.Result switch
     {
@@ -296,6 +374,19 @@ else
         // GitHub's own word, such as "action_required".
         _ => $"{build.Conclusion.Replace('_', ' ')}, {Clock.Briefly(build.At.Value)}"
     };
+
+    static RenderFragment Row(Charge charge, string look) =>
+        @<tr class="@look">
+            <td>
+                @charge.Item&#32;
+                @if (charge.IsDeleted)
+                {
+                    <span class="tag off aside">Deleted</span>
+                }
+            </td>
+            <td>@Sum([charge.ThisMonth])</td>
+            <td>@Sum([charge.LastMonth])</td>
+        </tr>;
 
     RenderFragment Table(List<RenewalLine> lines) =>
         @<div class="table-wrap">

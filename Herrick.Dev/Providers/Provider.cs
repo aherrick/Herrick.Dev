@@ -66,7 +66,7 @@ public abstract class Provider
         source.Setting is null || !string.IsNullOrWhiteSpace(settings.GetValueOrDefault(source.Setting)));
 }
 
-/// <summary>The part of the Home page a source feeds. Resources are on their account's own page instead.</summary>
+/// <summary>The part of the Home page a source feeds.</summary>
 public enum Section
 {
     Apps,

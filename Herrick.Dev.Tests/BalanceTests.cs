@@ -31,7 +31,7 @@ public sealed class BalanceTests : IAsyncDisposable
     [Fact]
     public async Task CreditsCountAsTheyAreUsedAndNeverWhenTheyAreBought()
     {
-        var id = await ConnectX();
+        await ConnectX();
         // Used $1.50, bought $25, then used $2.
         foreach (var left in new[] { 18.5m, 43.5m, 41.5m })
         {
@@ -43,13 +43,21 @@ public sealed class BalanceTests : IAsyncDisposable
         Assert.Equal("$41.50", Assert.Single(dashboard.Balances).Amount.ToString());
         // Nobody was watching before it was connected.
         Assert.Equal("X (before 10:00 AM)", Assert.Single(dashboard.Missing));
-        Assert.Equal([41.5m, 43.5m, 18.5m, 20m], (await app.Get<DashboardService>().LoadHistory(id)).Balances.Select(reading => reading.Amount));
+        Assert.Equal([41.5m, 43.5m, 18.5m, 20m], dashboard.Readings.Select(row => row.Item.Amount));
 
-        // The next month is known from its first day.
+        // January is known from its first day. All of December never will be.
         Credits(41);
         dashboard = await app.SyncAfter(TimeSpan.FromDays(20));
         Assert.Equal("$0.50", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);
+        Assert.Null(Assert.Single(dashboard.Spending).LastMonth);
+
+        // In February, January is last month. The $25 bought in between isn't spending.
+        Credits(66);
+        await app.SyncAfter(TimeSpan.FromDays(20));
+        Credits(63);
+        dashboard = await app.SyncAfter(TimeSpan.FromDays(10));
+        Assert.Equal(("$3.00", "$0.50"), (Assert.Single(dashboard.Total).ToString(), Assert.Single(Assert.Single(dashboard.Spending).LastMonth).ToString()));
     }
 
     [Fact]
@@ -89,10 +97,9 @@ public sealed class BalanceTests : IAsyncDisposable
     [Fact]
     public async Task ABalanceThatStaysTheSameIsOnlyNotedOnce()
     {
-        var id = await ConnectX();
+        await ConnectX();
         await app.SyncAfter(TimeSpan.FromHours(1));
-        await app.SyncAfter(TimeSpan.FromHours(1));
-        Assert.Single((await app.Get<DashboardService>().LoadHistory(id)).Balances);
+        Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Readings);
     }
 
     [Fact]
@@ -142,6 +149,15 @@ public sealed class BalanceTests : IAsyncDisposable
 
         app.Providers.Answer("/costs/export/json", "{}");
         Assert.Equal(["$0.00 in the last 7 days", "$0.00 in the last 30 days"], Spent(await app.SyncAfter(TimeSpan.FromDays(60))));
+    }
+
+    [Fact]
+    public async Task ChargesFromLastMonthAloneAreLeftForWhoeverWantsToSeeThem()
+    {
+        app.Providers.Answer("/costs/export/json", """{"2026-11-01":{"Web Unlocker":9},"2026-11-30":{"SERP API":1}}""");
+        await ConnectBrightData();
+        await app.Start();
+        Assert.Contains("Charges This month Last month Bright Data None yet $10.00 2 charges – $10.00", await app.Read("/"));
     }
 
     [Fact]

@@ -3,85 +3,81 @@
 
 @if (doubtful.Count > 0)
 {
-    <section class="card">
-        <h2>Worth a look</h2>
-        <p class="muted">What nobody uses, what was left behind and what's out of date. Open one to change or delete it, as Herrick.Dev only reads.</p>
-        <div class="table-wrap">
-            <table class="resources">
-                <thead><tr><th scope="col">Name</th><th scope="col">Why</th><th scope="col" class="amount">This month</th></tr></thead>
-                <tbody>
-                    @foreach (var line in doubtful)
-                    {
-                        <tr>
-                            <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
-                            <td class="wrap">@string.Join(" ", line.Resource.Concerns)</td>
-                            <td class="amount">@Amounts(line.ThisMonth)</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </section>
-}
-
-<section class="card">
-    <div class="head">
-        <h2>@Count(lines)</h2>
-        @if (hasGroups)
-        {
-            <select aria-label="Arrange" @bind="order">
-                <option value="@Order.Group">By resource group</option>
-                <option value="@Order.Use">Least recently used first</option>
-                <option value="@Order.Cost">Most expensive first</option>
-            </select>
-        }
-    </div>
+    <h3>Worth a look</h3>
+    <p class="muted">What nobody uses, what was left behind and what's out of date. Open one to change or delete it, as Herrick.Dev only reads.</p>
     <div class="table-wrap">
         <table class="resources">
-            <thead>
-                <tr>
-                    <th scope="col">Name</th>
-                    @if (!isGrouped)
-                    {
-                        <th scope="col">Group</th>
-                    }
-                    <th scope="col">Type</th><th scope="col">Last used</th><th scope="col">In 30 days</th><th scope="col" class="amount">This month</th><th scope="col" class="amount">Last month</th>
-                </tr>
-            </thead>
+            <thead><tr><th scope="col">Name</th><th scope="col">Why</th><th scope="col" class="amount">This month</th></tr></thead>
             <tbody>
-                @if (isGrouped)
+                @foreach (var line in doubtful)
                 {
-                    @foreach (var group in groups)
-                    {
-                        var isOpen = open.Contains(group.Name);
-                        <tr>
-                            <th scope="row"><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(group.Name)">@group.Name</button></th>
-                            <td class="muted">@Count(group.Lines)</td>
-                            <td>@LastUsed(group.Lines)</td>
-                            <td></td>
-                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.ThisMonth)))</td>
-                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.LastMonth)))</td>
-                        </tr>
-                        @if (isOpen)
-                        {
-                            @foreach (var line in group.Lines)
-                            {
-                                @Row(line)
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    @foreach (var line in order == Order.Use ? ByUse(lines) : ByCost(lines))
-                    {
-                        @Row(line)
-                    }
+                    <tr>
+                        <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
+                        <td class="wrap">@string.Join(" ", line.Resource.Concerns)</td>
+                        <td class="amount">@Amounts(line.ThisMonth)</td>
+                    </tr>
                 }
             </tbody>
         </table>
     </div>
-</section>
+}
+
+<div class="head">
+    <h3>@Count(lines)</h3>
+    @if (hasGroups)
+    {
+        <select aria-label="Arrange" @bind="order">
+            <option value="@Order.Group">By resource group</option>
+            <option value="@Order.Use">Least recently used first</option>
+            <option value="@Order.Cost">Most expensive first</option>
+        </select>
+    }
+</div>
+<div class="table-wrap">
+    <table class="resources">
+        <thead>
+            <tr>
+                <th scope="col">Name</th>
+                @if (!isGrouped)
+                {
+                    <th scope="col">Group</th>
+                }
+                <th scope="col">Type</th><th scope="col">Last used</th><th scope="col">In 30 days</th><th scope="col" class="amount">This month</th><th scope="col" class="amount">Last month</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (isGrouped)
+            {
+                @foreach (var group in groups)
+                {
+                    var isOpen = open.Contains(group.Name);
+                    <tr>
+                        <th scope="row"><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(group.Name)">@group.Name</button></th>
+                        <td class="muted">@Count(group.Lines)</td>
+                        <td>@LastUsed(group.Lines)</td>
+                        <td></td>
+                        <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.ThisMonth)))</td>
+                        <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.LastMonth)))</td>
+                    </tr>
+                    @if (isOpen)
+                    {
+                        @foreach (var line in group.Lines)
+                        {
+                            @Row(line)
+                        }
+                    }
+                }
+            }
+            else
+            {
+                @foreach (var line in order == Order.Use ? ByUse(lines) : ByCost(lines))
+                {
+                    @Row(line)
+                }
+            }
+        </tbody>
+    </table>
+</div>
 
 @code {
     enum Order { Group, Use, Cost }
@@ -89,7 +85,7 @@
     sealed record Line(Resource Resource, List<Money> ThisMonth, List<Money> LastMonth);
 
     [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
-    [Parameter, EditorRequired] public List<ItemCost> Costs { get; set; }
+    [Parameter, EditorRequired] public List<Charge> Charges { get; set; }
 
     readonly HashSet<string> open = [];
     List<Line> lines = [];
@@ -103,9 +99,9 @@
 
     protected override void OnParametersSet()
     {
-        var costs = Costs.Where(cost => cost.Resource is not null).ToLookup(cost => cost.Resource, StringComparer.OrdinalIgnoreCase);
-        lines = [.. Resources.Select(resource => (resource, own: resource.Id is null ? [] : costs[resource.Id]))
-            .Select(pair => new Line(pair.resource, Money.Total(pair.own.Select(cost => cost.ThisMonth)), Money.Total(pair.own.Select(cost => cost.LastMonth))))];
+        var charges = Charges.Where(charge => charge.Resource is not null).ToLookup(charge => charge.Resource, StringComparer.OrdinalIgnoreCase);
+        lines = [.. Resources.Select(resource => (resource, own: resource.Id is null ? [] : charges[resource.Id]))
+            .Select(pair => new Line(pair.resource, Money.Total(pair.own.Select(charge => charge.ThisMonth)), Money.Total(pair.own.Select(charge => charge.LastMonth))))];
         // What only lies around, such as an alert rule, comes after what's there to be used.
         doubtful = [.. ByCost(lines.Where(line => line.Resource.Concerns.Count > 0)).OrderBy(line => Sum(line.ThisMonth) == 0 && line.Resource.Usage is null)];
         groups = [.. lines.GroupBy(line => line.Resource.Group, StringComparer.OrdinalIgnoreCase)

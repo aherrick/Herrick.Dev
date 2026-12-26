@@ -7,6 +7,8 @@ public sealed class Clock(TimeProvider time)
 
     public DateOnly MonthStart => Today.AddDays(1 - Today.Day);
 
+    public DateOnly LastMonthStart => MonthStart.AddMonths(-1);
+
     public DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(Local(at));
 
     /// <summary>When a day begins here, in UTC, which is how times are stored.</summary>

@@ -49,7 +49,9 @@ public sealed class ExpenseTests : IAsyncDisposable
     {
         var dashboard = await Add(Entry("Conference", 25, "2026-12-03"), Entry("Hosting", 10, "2026-01-05", Repeats.Monthly), Entry("Server", 8, "2026-12-04", currency: "EUR"));
         Assert.Equal(["$35.00", "€8.00"], dashboard.Total.Select(money => money.ToString()).Order());
-        Assert.Equal(["Conference $25.00", "Hosting $10.00", "Server €8.00"], Assert.Single(dashboard.Spending).Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
+        var line = Assert.Single(dashboard.Spending);
+        Assert.Equal(["Conference $25.00 $0.00", "Hosting $10.00 $10.00", "Server €8.00 €0.00"], line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));
+        Assert.Equal("$10.00", Assert.Single(line.LastMonth).ToString());
         Assert.Empty(dashboard.Missing);
         // A purchase that was made once doesn't come back.
         Assert.Equal(["Hosting"], dashboard.Renewals.Select(line => line.Name));

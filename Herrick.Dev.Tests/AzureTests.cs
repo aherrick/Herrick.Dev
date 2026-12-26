@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
@@ -8,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Tests;
 
-public sealed partial class AzureTests : IAsyncDisposable
+public sealed class AzureTests : IAsyncDisposable
 {
     const string Expired = "ERROR: AADSTS700082: The refresh token has expired due to inactivity.\r\nTrace ID: 1\r\naz logout\r\naz login\r\n";
     const string Costs = """
@@ -100,13 +99,37 @@ public sealed partial class AzureTests : IAsyncDisposable
 
         // Without what costs nothing.
         var line = Assert.Single(dashboard.Spending);
-        Assert.Equal(["shop (Azure App Service) $3.75", "Support $0.75"], line.Charges.Select(charge => $"{charge.Item} {charge.Amount}"));
+        Assert.Equal(["shop (Azure App Service) $3.75 $7.50", "Support $0.75 $0.00"], line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));
+        Assert.Equal("$7.50", Assert.Single(line.LastMonth).ToString());
         Assert.Equal($"/connections/{id}", line.Url);
-        var costs = (await app.Get<DashboardService>().LoadHistory(id)).Costs;
         // Azure isn't particular about capitals in its IDs.
-        Assert.Equal(resources[0].Id, costs[0].Resource, ignoreCase: true);
-        Assert.Null(costs[1].Resource);
-        Assert.Equal(["shop (Azure App Service) $3.75 $7.50", "Support $0.75 $0.00"], costs.Select(cost => $"{cost.Item} {cost.ThisMonth} {cost.LastMonth}"));
+        Assert.Equal(resources[0].Id, line.Charges[0].Resource, ignoreCase: true);
+        Assert.Null(line.Charges[1].Resource);
+    }
+
+    // Adds what other apps cost on one day each.
+    void AlsoCharged(params (string App, string Date, int Amount)[] charges) => app.Providers.Answer("CostManagement/query", Costs.Replace("[0.75,",
+        string.Concat(charges.Select(charge => $"""[{charge.Amount},{charge.Date},"/subscriptions/sub-1/{charge.App}","Azure App Service","USD"],""")) + "[0.75,"));
+
+    [Fact]
+    public async Task AChargeForSomethingDeletedSaysSo()
+    {
+        const string Sites = "resourcegroups/web/providers/microsoft.web/sites";
+        AlsoCharged(($"{Sites}/old", "20261130", 5), ($"{Sites}/gone", "20261214", 4), ($"{Sites}/new", "20261215", 3), ("providers/microsoft.capacity/reservations/plan", "20261201", 2));
+        static IEnumerable<string> Deleted(Dashboard dashboard) => Assert.Single(dashboard.Spending).Charges.Where(charge => charge.IsDeleted).Select(charge => charge.Item);
+        await Connect();
+        // The new one was made on the day the resources were listed, so it may have come after that. A reservation isn't listed with them.
+        Assert.Equal(["gone (Azure App Service)", "old (Azure App Service)"], Deleted(await app.Dashboard()));
+        // The next list doesn't have it either.
+        Assert.Equal(["gone (Azure App Service)", "new (Azure App Service)", "old (Azure App Service)"], Deleted(await app.SyncAfter(TimeSpan.FromDays(1))));
+    }
+
+    [Fact]
+    public async Task NothingCountsAsDeletedWhileTheResourcesAreUnknown()
+    {
+        app.Providers.Answer("sub-1/resources", """{"error":{"code":"AuthorizationFailed","message":"No access."}}""", HttpStatusCode.Forbidden);
+        await Connect();
+        Assert.DoesNotContain(Assert.Single((await app.Dashboard()).Spending).Charges, charge => charge.IsDeleted);
     }
 
     [Fact]
@@ -216,28 +239,29 @@ public sealed partial class AzureTests : IAsyncDisposable
         Assert.Empty((await app.Dashboard()).Alerts);
     }
 
-    [GeneratedRegex("<[^>]*>|\\s+")]
-    private static partial Regex Markup();
-
     [Fact]
-    public async Task ItsPageStartsWithTheGroupsAndWhatTheyCost()
+    public async Task HomeShowsWhatIsThereAndWhatItCostsAndTheAccountsPageOnlySettings()
     {
         Used("Requests");
+        AlsoCharged(("resourcegroups/web/providers/microsoft.web/sites/old", "20261130", 5), ("resourcegroups/web/providers/microsoft.web/sites/older", "20261130", 4));
         app.Providers.Answer("sub-1/more", """
             {"value":[{"id":"/subscriptions/sub-1/resourceGroups/Web/providers/Microsoft.Web/serverFarms/plan","name":"plan","type":"Microsoft.Web/serverFarms","location":"eastus"},
                       {"id":"/subscriptions/sub-1/resourceGroups/data/providers/Microsoft.Sql/servers/main","name":"main","type":"Microsoft.Sql/servers","location":"eastus"}]}
             """);
         var id = await Connect();
         await app.Start();
-        using var http = new HttpClient();
-        var page = Markup().Replace(WebUtility.HtmlDecode(await http.GetStringAsync($"{app.Url}/connections/{id}")), " ");
-        page = string.Join(' ', page.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        Assert.Contains("Worth a look", page);
-        Assert.Contains("shop No requests in three months. $3.75", page);
-        Assert.Contains("3 resources By resource group", page);
-        Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", page);
-        // It isn't for any resource, so it has a table of its own.
-        Assert.Contains("Other charges For This month Last month Support $0.75 $0.00", page);
+        var home = await app.Read("/");
+        Assert.Contains("Worth a look", home);
+        Assert.Contains("shop No requests in three months. $3.75", home);
+        Assert.Contains("3 resources By resource group", home);
+        Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", home);
+        // What only cost something last month is left for whoever wants to see it.
+        Assert.Contains("Azure $4.50 $16.50 shop (Azure App Service) $3.75 $7.50 Support $0.75 – 2 more – $9.00", home);
+
+        var account = await app.Read($"/connections/{id}");
+        Assert.Contains("Sync status", account);
+        Assert.DoesNotContain("shop", account);
+        Assert.DoesNotContain("$", account);
     }
 
     [Fact]

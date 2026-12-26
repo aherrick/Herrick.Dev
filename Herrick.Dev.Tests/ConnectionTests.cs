@@ -42,7 +42,7 @@ public sealed class ConnectionTests : IAsyncDisposable
         Assert.Empty(app.Providers.Requests);
         Assert.Equal((true, false), (dashboard.IsEmpty, dashboard.IsNew));
         Assert.Equal(id, Assert.Single(dashboard.Disconnected).Id);
-        Assert.Single((await app.Get<DashboardService>().LoadHistory(id)).Balances);
+        Assert.Single(await app.Balances(id));
     }
 
     [Fact]
