@@ -35,6 +35,9 @@ public abstract class Provider
     /// <summary>The page where the user manages the account.</summary>
     public abstract string ManageUrl { get; }
 
+    /// <summary>The page where the user adds to a prepaid balance.</summary>
+    public virtual string TopUpUrl => ManageUrl;
+
     /// <summary>What there is to pick from, such as "repositories", or null when there's nothing to pick.</summary>
     public virtual string Choices => null;
 

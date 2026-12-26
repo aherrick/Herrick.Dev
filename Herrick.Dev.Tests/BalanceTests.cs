@@ -108,6 +108,17 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ALowBalanceLinksToWhereFundsAreAdded()
+    {
+        Credits(4);
+        app.Providers.Answer("/customer/balance", """{"balance":4}""");
+        await ConnectX();
+        await ConnectBrightData();
+        Assert.Equal(["https://brightdata.com/cp/billing_action?type=top_up", "https://console.x.com"],
+            (await app.Dashboard()).Alerts.Select(alert => alert.Url).Order());
+    }
+
+    [Fact]
     public async Task ReportedChargesAreUsedInsteadOfTheBalance()
     {
         await ConnectBrightData();

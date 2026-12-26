@@ -131,8 +131,14 @@ else
                 <fieldset disabled="@(!RendererInfo.IsInteractive)">
                     <label for="low">Warn me when it falls below</label>
                     <input id="low" type="number" min="0" step="0.01" required @bind="lowBalance" />
-                    <p class="muted small">In dollars. Zero turns the warning off.</p>
-                    <button>Save</button>
+                    <p class="muted small">
+                        In dollars. Zero turns the warning off. If it tops up automatically, enter a bit less than the balance that
+                        triggers it. You're then only warned when a top-up fails.
+                    </p>
+                    <div class="buttons">
+                        <button>Save</button>
+                        <Anchor Href="@provider.TopUpUrl" Class="button">Add funds</Anchor>
+                    </div>
                 </fieldset>
             </form>
         </section>

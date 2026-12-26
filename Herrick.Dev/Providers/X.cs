@@ -29,6 +29,7 @@ public sealed class X(Api api) : Provider
         new(Source.Balance, "balance", Section.Spending, TimeSpan.FromHours(1), "a Bearer token from an app in your project", Balance)
     ];
 
+    // Its button to buy credits is here. The page for them has the account's number in its address, which X's API doesn't give.
     public override string ManageUrl => "https://console.x.com";
 
     public override string Rejected => "X rejected the saved token.";

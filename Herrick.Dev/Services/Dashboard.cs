@@ -309,7 +309,7 @@ public sealed class Dashboard
         alerts.AddRange(Repos.SelectMany(BuildAlerts));
         alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
             $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
-            "Add funds", line.Feed.Provider.ManageUrl) { Key = $"{line.Name} balance" }));
+            "Add funds", line.Feed.Provider.TopUpUrl) { Key = $"{line.Name} balance" }));
         alerts.AddRange(Renewals.SelectMany(RenewalAlerts));
         return alerts;
     }

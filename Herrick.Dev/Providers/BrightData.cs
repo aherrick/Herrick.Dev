@@ -34,6 +34,8 @@ public sealed class BrightData(Api api, TimeProvider time) : Provider
 
     public override string ManageUrl => "https://brightdata.com/cp/billing";
 
+    public override string TopUpUrl => "https://brightdata.com/cp/billing_action?type=top_up";
+
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
         var customer = (string)(await api.Get($"{Url}/status", access.Secrets["ApiKey"], ct))["customer"];
