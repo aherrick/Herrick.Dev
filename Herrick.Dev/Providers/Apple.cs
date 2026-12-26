@@ -13,13 +13,12 @@ public sealed class Apple(Api api, TimeProvider time) : Provider
 
     public override string Shows => "App Store versions and reviews, signing certificates and provisioning profiles";
 
-    public override string SetupUrl => "https://appstoreconnect.apple.com/access/integrations/api";
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "In App Store Connect, open Users and Access, then Integrations, and choose Team Keys. An individual key can't read certificates or profiles.",
-        "Generate a key with the Developer role. If Apple refuses it certificates and profiles, generate one with a higher role.",
-        "Download its .p8 file, which Apple offers only once, and copy the Key ID and Issuer ID. Herrick.Dev never needs your .p12 signing identity."
+        new("In App Store Connect, open Users and Access, then Integrations, and choose Team Keys. An individual key can't read certificates or profiles.",
+            "Open App Store Connect", "https://appstoreconnect.apple.com/access/integrations/api"),
+        new("Generate a key with the Developer role. If Apple refuses it certificates and profiles, generate one with a higher role."),
+        new("Download its .p8 file, which Apple offers only once, and copy the Key ID and Issuer ID. Herrick.Dev never needs your .p12 signing identity.")
     ];
 
     public override string Charges => "Free with your Apple Developer membership.";

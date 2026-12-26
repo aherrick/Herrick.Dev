@@ -1,11 +1,13 @@
 @page "/connections/add/{ProviderId}"
 @page "/connections/{ConnectionId:int}/reconnect"
+@using Microsoft.JSInterop
 @implements IDisposable
 @inject IEnumerable<Provider> Providers
 @inject ConnectionService Connections
 @inject SyncService Sync
 @inject SettingsFile Settings
 @inject NavigationManager Navigation
+@inject IJSRuntime Script
 
 @if (provider is null)
 {
@@ -40,14 +42,16 @@
         <ol>
             @foreach (var step in provider.Steps)
             {
-                <li>@step</li>
+                <li>
+                    @step.Text&#32;
+                    @if (step.Url is not null)
+                    {
+                        <Anchor Href="@step.Url">@step.Link</Anchor>
+                    }
+                </li>
             }
         </ol>
         <p><strong>Charges:</strong> @provider.Charges</p>
-        @if (provider.SetupUrl is not null)
-        {
-            <Anchor Href="@provider.SetupUrl" Class="button">Open the setup page</Anchor>
-        }
     </section>
 
     <section class="card">
@@ -63,6 +67,10 @@
                         }
                     </FieldInput>
                 }
+                @if (address is not null)
+                {
+                    <p>Address to give access to: <code>@address</code>&#32;<button type="button" @onclick="Copy">@(isCopied ? "Copied" : "Copy")</button></p>
+                }
                 @Code
                 <button class="primary" disabled="@isBusy">@(progress ?? "Continue")</button>
                 <p class="muted small">@kept</p>
@@ -76,7 +84,7 @@ else
         <h2>@account.Name</h2>
         @if (provider.Choices is not null)
         {
-            <ChoiceList Name="@provider.Choices" Choices="account.Choices" Tracked="access.Tracked" TrackedChanged="Choose" />
+            <ChoiceList Provider="provider" Choices="account.Choices" Tracked="access.Tracked" TrackedChanged="Choose" />
         }
         @if (tests.Count > 0)
         {
@@ -131,6 +139,7 @@ else
     Account account;
     string error;
     bool isBusy;
+    bool isCopied;
     bool isSigningIn;
     SignInCode oneTime;
 
@@ -145,6 +154,22 @@ else
     // As the tests found while connecting, or the last sync after that.
     bool lacksConsent => tests.Values.Any(outcome => outcome.Problem == Problem.Consent)
         || connection?.Snapshots.Exists(snapshot => snapshot.Problem == Problem.Consent) == true;
+
+    // Once there's a key that says so.
+    string address
+    {
+        get
+        {
+            try
+            {
+                return provider.Address(new() { Secrets = values });
+            }
+            catch (ProviderException)
+            {
+                return null;
+            }
+        }
+    }
 
     string progress => isSigningIn ? "Waiting for you to sign in…" : isBusy ? "Checking…" : null;
 
@@ -198,9 +223,22 @@ else
     // A key that's in the settings file already doesn't have to be entered again.
     bool IsRequired(Field field) => !field.IsOptional && !(field.IsSecret && saved.ContainsKey(field.Key));
 
+    async Task Copy()
+    {
+        try
+        {
+            await Script.InvokeVoidAsync("navigator.clipboard.writeText", leaving.Token, address);
+            isCopied = true;
+        }
+        // The browser didn't allow it. The address can still be copied by hand.
+        catch (JSException)
+        {
+        }
+    }
+
     async Task ReadFile(Field field, InputFileChangeEventArgs change)
     {
-        error = null;
+        (error, isCopied) = (null, false);
         values[field.Key] = "";
         // Canceling the browser's dialog counts as a change to no file.
         if (change.FileCount == 0)

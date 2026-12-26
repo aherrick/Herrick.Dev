@@ -15,10 +15,8 @@ public abstract class Provider
     /// <summary>What connecting it adds to the dashboard.</summary>
     public abstract string Shows { get; }
 
-    /// <summary>The page where the user creates the credential, or gets the tool that takes its place.</summary>
-    public abstract string SetupUrl { get; }
-
-    public abstract string[] Steps { get; }
+    /// <summary>What to do before connecting, in order.</summary>
+    public abstract Step[] Steps { get; }
 
     /// <summary>What it does with the account besides reading.</summary>
     public virtual string Changes => "Herrick.Dev only reads.";
@@ -44,6 +42,9 @@ public abstract class Provider
     /// <summary>What there is to pick from, such as "repositories", or null when there's nothing to pick.</summary>
     public virtual string Choices => null;
 
+    /// <summary>What to say when there are none of those.</summary>
+    public virtual string NoChoices => $"There are no {Choices} yet.";
+
     /// <summary>What to tell the user when the saved credential no longer works.</summary>
     public virtual string Rejected => $"{Name} rejected the saved key.";
 
@@ -58,6 +59,9 @@ public abstract class Provider
     /// <summary>Runs a failed build again.</summary>
     public virtual Task RunAgain(Build build, Access access, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>The address a key acts as, where the user has to give that access. Null when the key is all it takes.</summary>
+    public virtual string Address(Access access) => null;
+
     /// <summary>Confirms whose credential it is, and lists what it can track.</summary>
     public abstract Task<Account> Verify(Access access, CancellationToken ct);
 
@@ -65,6 +69,10 @@ public abstract class Provider
     public IEnumerable<Source> SourcesFor(Dictionary<string, string> settings) => Sources.Where(source =>
         source.Setting is null || !string.IsNullOrWhiteSpace(settings.GetValueOrDefault(source.Setting)));
 }
+
+/// <summary>Something to do before connecting.</summary>
+/// <param name="Link">What to call the page to do it on, if there is one.</param>
+public sealed record Step(string Text, string Link = null, string Url = null);
 
 /// <summary>The part of the Home page a source feeds.</summary>
 public enum Section

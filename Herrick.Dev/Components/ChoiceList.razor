@@ -1,5 +1,5 @@
 @* Which subscriptions, apps or repositories to show. *@
-<p class="muted">Choose the @Name to show.</p>
+<p class="muted">@(Choices.Count > 0 ? $"Choose the {Provider.Choices} to show." : Provider.NoChoices)</p>
 <div class="choices">
     <label>
         <input type="checkbox" checked="@(Tracked is [])" @onchange="change => TrackedChanged.InvokeAsync((bool)change.Value ? [] : null)" />
@@ -15,7 +15,7 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public string Name { get; set; }
+    [Parameter, EditorRequired] public Provider Provider { get; set; }
     [Parameter, EditorRequired] public List<Choice> Choices { get; set; }
     /// <summary>The IDs of those to show. Empty means all of them, and null that none is chosen yet, which can't be saved.</summary>
     [Parameter, EditorRequired] public List<string> Tracked { get; set; }

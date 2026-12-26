@@ -18,13 +18,15 @@ public sealed partial class GoogleCloud(Api api, GoogleKey key, TimeProvider tim
 
     public override string Shows => "Month-to-date spending and your projects";
 
-    public override string SetupUrl => GoogleKey.SetupUrl;
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        $"{GoogleKey.Step} Give it the Browser role on each project to show.",
-        "For spending, turn on the Standard usage cost export under Billing, Billing export. Google starts filling the table within a day.",
-        "Give the service account BigQuery Data Viewer on that table and BigQuery Job User on its project."
+        GoogleKey.Create,
+        GoogleKey.TurnOn("Cloud Resource Manager API", "cloudresourcemanager"),
+        GoogleKey.Download,
+        new("Give the address the Browser role on each project to show.", "Open IAM", "https://console.cloud.google.com/iam-admin/iam"),
+        new("For spending, turn on the Standard usage cost export to BigQuery. Google starts filling the table within a day.",
+            "Open Billing export", "https://console.cloud.google.com/billing/export"),
+        new("Then give the address BigQuery Data Viewer on that table and BigQuery Job User on its project.")
     ];
 
     public override string Charges =>
@@ -47,6 +49,8 @@ public sealed partial class GoogleCloud(Api api, GoogleKey key, TimeProvider tim
     ];
 
     public override string ManageUrl => "https://console.cloud.google.com/billing";
+
+    public override string Address(Access access) => GoogleKey.Email(access);
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {

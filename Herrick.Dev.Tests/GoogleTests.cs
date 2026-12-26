@@ -109,16 +109,22 @@ public sealed class GoogleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AnAccountThatSeesNoAppsSaysWhereToInviteIt()
+    public async Task AppsThatAreStillToComeShowUpByThemselves()
     {
-        const string Hint = "dashboard@example-project.iam.gserviceaccount.com can't see any apps. Invite it in Play Console, in the developer account that has your apps.";
-        await app.Connect("googleplay", Access());
         app.Providers.Answer("apps:search", "{}");
-        Assert.Equal(Hint, (await Assert.ThrowsAsync<ProviderException>(() => app.Connect("googleplay", Access()))).Message);
-        // One that was connected already says so, too.
-        var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
-        Assert.Equal(("Google Play releases last updated 10:00 AM.", Hint, "Check connection"), (alert.Title, alert.Detail, alert.Action));
+        await app.Connect("googleplay", Access());
+        var dashboard = await app.Dashboard();
+        Assert.Empty(dashboard.Apps);
+        Assert.Empty(dashboard.Alerts);
+        app.Providers.Answer("apps:search", """{"apps":[{"packageName":"com.example.tides","displayName":"Tides"}]}""");
+        Assert.Equal("Tides", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Apps).Item.Name);
     }
+
+    [Theory]
+    [InlineData("googleplay")]
+    [InlineData("googlecloud")]
+    public void TheKeySaysWhichAddressToGiveAccessTo(string provider) =>
+        Assert.Equal("dashboard@example-project.iam.gserviceaccount.com", app.Provider(provider).Address(Access()));
 
     [Fact]
     public async Task AnOutageShowsTheLastKnownReleases()

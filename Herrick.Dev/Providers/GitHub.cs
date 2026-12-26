@@ -31,12 +31,10 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
 
     public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, and month-to-date charges";
 
-    public override string SetupUrl => "https://cli.github.com";
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "Install the GitHub CLI, GitHub's free command-line tool, unless you have it already.",
-        "If it isn't signed in on this PC yet, or can't see your billing, you get a code to enter on GitHub's page."
+        new("Install the GitHub CLI, GitHub's free command-line tool, unless you have it already.", "Get the GitHub CLI", "https://cli.github.com"),
+        new("If it isn't signed in on this PC yet, or can't see your billing, you get a code to enter on GitHub's page.")
     ];
 
     public override string Changes => "Herrick.Dev only reads, unless you run a failed build again.";

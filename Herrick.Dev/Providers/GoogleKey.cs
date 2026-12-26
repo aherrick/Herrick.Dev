@@ -10,9 +10,15 @@ public sealed class GoogleKey(Api api, TimeProvider time)
     // Always Google's own address. The one in the key file could name any server.
     const string TokenUrl = "https://oauth2.googleapis.com/token";
 
-    public const string SetupUrl = "https://console.cloud.google.com/iam-admin/serviceaccounts";
+    const string Console = "https://console.cloud.google.com";
 
-    public const string Step = "In Google Cloud, create a service account, then a JSON key for it under Keys.";
+    public static Step Create { get; } = new("Create a service account in Google Cloud, in any project. Any name will do, and you can skip the optional parts.",
+        "Create a service account", $"{Console}/iam-admin/serviceaccounts/create");
+
+    public static Step Download { get; } = new("Open the service account, then Keys, Add key, Create new key and JSON. Google downloads a file. Choose it below, and you get the address for the next step.",
+        "Open service accounts", $"{Console}/iam-admin/serviceaccounts");
+
+    public static Step TurnOn(string api, string id) => new($"In the same project, turn on the {api}.", "Open it", $"{Console}/apis/library/{id}.googleapis.com");
 
     public static Field Field { get; } = new("ServiceAccountKey", "Service account key", "What's in the JSON file Google downloads when you create the key.")
     {

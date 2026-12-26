@@ -14,12 +14,11 @@ public sealed class BrightData(Api api, TimeProvider time) : Provider
 
     public override string Shows => "Balance left and month-to-date charges";
 
-    public override string SetupUrl => "https://brightdata.com/cp/setting/users";
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "In the Bright Data control panel, open Account settings, then Users and API keys. Each user can have only one key, so add a user for this, with the Finance permission.",
-        "Add an API key for that user, also with the Finance permission. It can see billing and nothing else. Copy it right away, as it's shown only once."
+        new("In the Bright Data control panel, open Account settings, then Users and API keys. Each user can have only one key, so add a user for this, with the Finance permission.",
+            "Open Users and API keys", "https://brightdata.com/cp/setting/users"),
+        new("Add an API key for that user, also with the Finance permission. It can see billing and nothing else. Copy it right away, as it's shown only once.")
     ];
 
     public override string Charges => "Free.";

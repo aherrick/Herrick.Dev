@@ -36,13 +36,12 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
 
     public override string Shows => "Everything that's running, when it was last used, and month-to-date spending by resource";
 
-    public override string SetupUrl => "https://learn.microsoft.com/cli/azure/install-azure-cli-windows";
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "Install the Azure CLI, Microsoft's free command-line tool for Azure, unless you have it already.",
-        "If it isn't signed in on this PC yet, continuing opens Microsoft's sign-in page.",
-        "If you own your subscriptions, you have both roles already."
+        new("Install the Azure CLI, Microsoft's free command-line tool for Azure, unless you have it already.",
+            "Get the Azure CLI", "https://learn.microsoft.com/cli/azure/install-azure-cli-windows"),
+        new("If it isn't signed in on this PC yet, continuing opens Microsoft's sign-in page."),
+        new("If you own your subscriptions, you have both roles already.")
     ];
 
     public override string Charges => "Free.";

@@ -16,12 +16,10 @@ public sealed class Websites(Api api, Network network) : Provider
 
     public override string Shows => "Whether your sites are up, and when their certificates and domains expire";
 
-    public override string SetupUrl => null;
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "List the pages to visit. Each is opened every five minutes, as a visitor would.",
-        "List any domains you own to see when their registration runs out. The answer comes from the domain's registry."
+        new("List the pages to visit. Each is opened every five minutes, as a visitor would."),
+        new("List any domains you own to see when their registration runs out. The answer comes from the domain's registry.")
     ];
 
     public override string Charges => "Free. Your sites see an ordinary visit from this PC.";

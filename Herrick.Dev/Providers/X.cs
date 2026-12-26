@@ -11,13 +11,12 @@ public sealed class X(Api api) : Provider
 
     public override string Shows => "API credits left, and how fast posting uses them";
 
-    public override string SetupUrl => "https://console.x.com";
-
-    public override string[] Steps =>
+    public override Step[] Steps =>
     [
-        "Open the X Developer Console with the X account your app belongs to. If it asks you to join the Developer Program, you're there with another account.",
-        "Open your app, or create one, and find its keys and tokens.",
-        "Copy its Bearer token, which can read but can't post. If the app uses one already, enter that one, as generating another turns it off."
+        new("Open the X Developer Console with the X account your app belongs to. If it asks you to join the Developer Program, you're there with another account.",
+            "Open the Developer Console", "https://console.x.com"),
+        new("Open your app, or create one, and find its keys and tokens."),
+        new("Copy its Bearer token, which can read but can't post. If the app uses one already, enter that one, as generating another turns it off.")
     ];
 
     public override string Charges => "X's price list has no charge for reading your balance.";

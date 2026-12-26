@@ -42,7 +42,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 
 ## Connections
 
-Connect only what you use. The **Connections** tab shows every provider, connected or not. Open one to connect it, or to choose which of its repositories, apps or subscriptions to show. Before you enter anything, it lists the access each feature needs, any charges to expect and a link to the provider's setup page.
+Connect only what you use. The **Connections** tab shows every provider, connected or not. Open one to connect it, or to choose which of its repositories, apps or subscriptions to show. Before you enter anything, it lists the access each feature needs, any charges to expect and each step to take, with a link to where you do it.
 
 | Provider | Shows | Connect it with |
 | --- | --- | --- |

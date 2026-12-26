@@ -90,7 +90,7 @@ else
             <h2 class="cap">@provider.Choices</h2>
             @if (choices is not null)
             {
-                <ChoiceList Name="@provider.Choices" Choices="choices" @bind-Tracked="tracked" />
+                <ChoiceList Provider="provider" Choices="choices" @bind-Tracked="tracked" />
                 <button type="button" class="primary" disabled="@(isBusy || isSaved || tracked is null)" @onclick="Track">
                     @(isBusy ? "Checking…" : isSaved ? "Saved" : "Save")
                 </button>
