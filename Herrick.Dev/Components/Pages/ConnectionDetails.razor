@@ -70,6 +70,10 @@ else
                                 {
                                     <Badge Kind="busy">First sync</Badge>
                                 }
+                                else if (feed.Snapshot.Data.Note is { } note)
+                                {
+                                    <Badge Kind="off">@note <a href="/connections/@Id/reconnect">See the steps</a></Badge>
+                                }
                                 else
                                 {
                                     <Badge Kind="good">Up to date</Badge>

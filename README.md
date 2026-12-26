@@ -24,8 +24,7 @@ Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates i
 {
   "Port": 7342,
   "Apple": { "IssuerId": "", "KeyId": "", "PrivateKey": "" },
-  "GooglePlay": { "ServiceAccountKey": "" },
-  "GoogleCloud": { "ServiceAccountKey": "", "BillingTable": "" },
+  "Google": { "ServiceAccountKey": "", "BillingTable": "" },
   "X": { "BearerToken": "" },
   "BrightData": { "ApiKey": "" },
   "Websites": { "Pages": [], "Domains": [] }
@@ -49,8 +48,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
 | GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
-| Google Play | Live versions, reviews and rollouts | A service account key |
-| Google Cloud | This month's spending and your projects | A service account key, and a billing export to BigQuery for the spending |
+| Google | Live versions, reviews and rollouts on Google Play, and your Google Cloud projects with this month's spending. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
 | X | API credits left, and how fast they're used | An app's Bearer token |
 | Bright Data | Balance left and this month's charges | An API key with the Finance permission |
 | Websites | Whether your sites are up, and when their certificates and domains expire | A list of addresses |

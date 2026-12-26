@@ -37,10 +37,7 @@ public sealed class SettingsTests : IAsyncDisposable
                 "KeyId": "",
                 "PrivateKey": ""
               },
-              "GooglePlay": {
-                "ServiceAccountKey": ""
-              },
-              "GoogleCloud": {
+              "Google": {
                 "ServiceAccountKey": "",
                 "BillingTable": ""
               },

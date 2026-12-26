@@ -74,7 +74,7 @@ public sealed partial class ServerTests : IAsyncLifetime
     public async Task ConnectionsListsWhatIsConnectedThenWhatIsNot()
     {
         var id = await ConnectX();
-        string[] others = ["azure", "github", "apple", "googleplay", "googlecloud", "brightdata", "websites"];
+        string[] others = ["azure", "github", "apple", "google", "brightdata", "websites"];
         Assert.Equal([$"/connections/{id}", .. others.Select(provider => $"/connections/add/{provider}")],
             (await LinksOn("/connections")).Where(link => link.StartsWith("/connections/")));
         // It's the only page that does.

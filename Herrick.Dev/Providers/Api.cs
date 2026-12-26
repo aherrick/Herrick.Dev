@@ -158,7 +158,9 @@ public sealed class Api(HttpMessageHandler handler, Network network, TimeProvide
 
         var error = root["errors"] is JsonArray { Count: > 0 } errors ? errors[0] as JsonObject : root["error"] as JsonObject;
         error ??= root;
-        var code = error["code"] ?? root["error"];
+        // Google's status covers several reasons, and has the one that applies among the details.
+        var reason = (error["details"] as JsonArray)?.OfType<JsonObject>().Select(detail => detail["reason"]).FirstOrDefault(why => why is not null);
+        var code = reason ?? error["code"] ?? root["error"];
         var message = error["message"] ?? error["detail"] ?? error["error_description"] ?? error["title"];
         // Microsoft adds trace IDs and a time on further lines.
         return (code is JsonValue ? code.ToString() : null, message?.ToString().Split('\n')[0].Trim());

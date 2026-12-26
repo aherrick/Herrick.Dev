@@ -110,7 +110,9 @@ public sealed class SettingsFile
     {
         try
         {
-            return JsonSerializer.Deserialize<JsonObject>(File.ReadAllText(Path), Json) ?? throw new JsonException();
+            var root = JsonSerializer.Deserialize<JsonObject>(File.ReadAllText(Path), Json) ?? throw new JsonException();
+            JoinGoogle(root);
+            return root;
         }
         // Twice the same name, in different capitals, is an ArgumentException.
         catch (Exception e) when (e is JsonException or ArgumentException)
@@ -122,6 +124,24 @@ public sealed class SettingsFile
         {
             throw new ProviderException(Providers.Problem.Setup, $"The settings can't be read. {e.Message}");
         }
+    }
+
+    // Google Play and Google Cloud had a part of their own each, with the same kind of key, before they became one.
+    static void JoinGoogle(JsonObject root)
+    {
+        var (play, cloud) = (root["GooglePlay"] as JsonObject, root["GoogleCloud"] as JsonObject);
+        if (root["Google"] is not null || (play ?? cloud) is null)
+        {
+            return;
+        }
+        JsonNode[] keys = [play?["ServiceAccountKey"], cloud?["ServiceAccountKey"]];
+        root.Remove("GooglePlay");
+        root.Remove("GoogleCloud");
+        root["Google"] = new JsonObject(root.Options)
+        {
+            ["ServiceAccountKey"] = Array.Find(keys, key => Text(key).Length > 0)?.DeepClone() ?? "",
+            ["BillingTable"] = cloud?["BillingTable"]?.DeepClone() ?? ""
+        };
     }
 
     void Save(JsonObject root)

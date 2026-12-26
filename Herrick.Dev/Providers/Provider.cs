@@ -72,7 +72,8 @@ public abstract class Provider
 
 /// <summary>Something to do before connecting.</summary>
 /// <param name="Link">What to call the page to do it on, if there is one.</param>
-public sealed record Step(string Text, string Link = null, string Url = null);
+/// <param name="Part">What it's for, when it can be skipped otherwise.</param>
+public sealed record Step(string Text, string Link = null, string Url = null, string Part = null);
 
 /// <summary>The part of the Home page a source feeds.</summary>
 public enum Section

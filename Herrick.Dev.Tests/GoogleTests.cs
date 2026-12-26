@@ -7,10 +7,13 @@ using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Herrick.Dev.Tests;
 
-/// <summary>Google Play and Google Cloud, which share a kind of key.</summary>
+/// <summary>Google Play and Google Cloud, which one key opens.</summary>
 public sealed class GoogleTests : IAsyncDisposable
 {
     const string TokenUrl = "oauth2.googleapis.com/token";
@@ -58,7 +61,7 @@ public sealed class GoogleTests : IAsyncDisposable
 
     async Task<AppRelease> Release()
     {
-        await app.Connect("googleplay", Access());
+        await app.Connect("google", Access());
         return Assert.Single((await app.Dashboard()).Apps).Item;
     }
 
@@ -103,7 +106,7 @@ public sealed class GoogleTests : IAsyncDisposable
     public async Task ARejectionLinksToPlayConsole()
     {
         Track("production", ("1.0", "NOT_APPROVED", 1));
-        await app.Connect("googleplay", Access());
+        await app.Connect("google", Access());
         var alert = Assert.Single((await app.Dashboard()).Alerts);
         Assert.Equal(("Tides 1.0 was rejected.", "Google Play. Nothing is live yet.", "Open Play Console"), (alert.Title, alert.Detail, alert.Action));
     }
@@ -112,7 +115,7 @@ public sealed class GoogleTests : IAsyncDisposable
     public async Task AppsThatAreStillToComeShowUpByThemselves()
     {
         app.Providers.Answer("apps:search", "{}");
-        await app.Connect("googleplay", Access());
+        await app.Connect("google", Access());
         var dashboard = await app.Dashboard();
         Assert.Empty(dashboard.Apps);
         Assert.Empty(dashboard.Alerts);
@@ -120,24 +123,52 @@ public sealed class GoogleTests : IAsyncDisposable
         Assert.Equal("Tides", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Apps).Item.Name);
     }
 
+    // What Google says about an API nobody turned on in the key's project.
+    void IsOff(string part) => app.Providers.Answer(part, """
+        {"error":{"code":403,"message":"This API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED",
+          "details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED"}]}}
+        """, HttpStatusCode.Forbidden);
+
     [Theory]
-    [InlineData("googleplay")]
-    [InlineData("googlecloud")]
-    public void TheKeySaysWhichAddressToGiveAccessTo(string provider) =>
-        Assert.Equal("dashboard@example-project.iam.gserviceaccount.com", app.Provider(provider).Address(Access()));
+    [InlineData("apps:search", Section.Apps, Section.Resources, "No apps yet")]
+    [InlineData("projects:search", Section.Resources, Section.Apps, "No projects yet.")]
+    public async Task OnlyWhatIsSetUpShowsAndTheRestIsNoProblem(string part, Section missing, Section shown, string note)
+    {
+        IsOff(part);
+        var id = await app.Connect("google", Access());
+        var dashboard = await app.Dashboard();
+        Assert.Empty(dashboard.Alerts);
+        Assert.Empty(dashboard.Missing);
+        Assert.Equal((0, 1), (dashboard.FeedsFor(missing).Count, dashboard.FeedsFor(shown).Count));
+        await app.Start();
+        Assert.Contains(note, await app.Read($"/connections/{id}"));
+        Assert.DoesNotContain(note, await app.Read("/"));
+    }
+
+    [Fact]
+    public async Task AnAccountThatWasRefusedIsStillAProblem()
+    {
+        app.Providers.Answer("projects:search", """{"error":{"code":403,"message":"Denied.","status":"PERMISSION_DENIED"}}""", HttpStatusCode.Forbidden);
+        await app.Connect("google", Access());
+        Assert.Equal("Releases are current. Your account needs the Browser role on each project.", Assert.Single((await app.Dashboard()).Alerts).Detail);
+    }
+
+    [Fact]
+    public void TheKeySaysWhichAddressToGiveAccessTo() =>
+        Assert.Equal("dashboard@example-project.iam.gserviceaccount.com", app.Provider("google").Address(Access()));
 
     [Fact]
     public async Task AnOutageShowsTheLastKnownReleases()
     {
         Track("production", ("2.0", "PUBLISHED", 20));
-        await app.Connect("googleplay", Access());
+        await app.Connect("google", Access());
         app.Providers.Answer("apps:search", "<html>Service Unavailable</html>", HttpStatusCode.ServiceUnavailable);
         // The first failure is retried before anyone's told.
         var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
         Assert.Empty(dashboard.Alerts);
         dashboard = await app.SyncAfter(TimeSpan.FromMinutes(1));
         var alert = Assert.Single(dashboard.Alerts);
-        Assert.Equal(("Google Play is temporarily unavailable.", "Showing the last known releases from 10:00 AM.", "Retry now"),
+        Assert.Equal(("Google is temporarily unavailable.", "Projects are current. Showing the last known releases from 10:00 AM.", "Retry now"),
             (alert.Title, alert.Detail, alert.Action));
         Assert.Equal("2.0", Assert.Single(dashboard.Apps).Item.Live);
     }
@@ -151,38 +182,93 @@ public sealed class GoogleTests : IAsyncDisposable
             form = body;
             return FakeProviders.Json("""{"access_token":"google-token"}""");
         });
-        await app.Connect("googlecloud", Access());
+        await app.Connect("google", Access());
         // The key file can name any address to send tokens to. That's ignored.
         Assert.DoesNotContain(app.Providers.Requests, url => url.Contains("attacker"));
         var claims = JsonNode.Parse(Base64Url.DecodeFromChars(QueryHelpers.ParseQuery(form)["assertion"].ToString().Split('.')[1]));
         Assert.Equal("https://oauth2.googleapis.com/token", (string)claims["aud"]);
-        Assert.Equal("https://www.googleapis.com/auth/cloud-platform.read-only", (string)claims["scope"]);
+        Assert.Equal(["androidpublisher", "playdeveloperreporting", "cloud-platform.read-only"], ((string)claims["scope"]).Split(' ').Select(scope => scope.Split('/')[^1]));
     }
 
     [Fact]
     public async Task ADeletedKeyIsReplaced()
     {
-        await app.Connect("googleplay", Access());
+        await app.Connect("google", Access());
         app.Providers.Answer(TokenUrl, """{"error":"invalid_grant","error_description":"Invalid JWT Signature."}""", HttpStatusCode.BadRequest);
         var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
-        Assert.Equal(("Google Play rejected the saved key.", "Replace key"), (alert.Title, alert.Action));
+        Assert.Equal(("Google rejected the saved key.", "Replace key"), (alert.Title, alert.Action));
     }
 
     [Fact]
-    public async Task SpendingWithoutABillingTableIsNamedAsMissing()
+    public async Task SpendingIsLeftOutUntilThereIsABillingTable()
     {
-        await app.Connect("googlecloud", Access());
+        await app.Connect("google", Access());
         var dashboard = await app.Dashboard();
-        Assert.Null(dashboard.Total);
-        Assert.Equal("Google Cloud (needs a billing export table)", Assert.Single(dashboard.Missing));
+        // Whoever only has apps there isn't missing any charges.
+        Assert.Empty(dashboard.Spending);
+        Assert.Empty(dashboard.Missing);
         Assert.Empty(dashboard.Alerts);
-        Assert.Equal(["Example"], dashboard.Connections[0].Snapshots.Single().Data.Resources.Select(project => project.Name));
+        Assert.Equal(["Example"], Assert.Single(dashboard.FeedsFor(Section.Resources)).Snapshot.Data.Resources.Select(project => project.Name));
+    }
+
+    // As 1.0.14 left it: Google Play and Google Cloud apart, in the settings file and in the database.
+    async Task GoBack(string cloud)
+    {
+        var settings = JsonNode.Parse(File.ReadAllText(app.SettingsPath)).AsObject();
+        settings["GooglePlay"] = new JsonObject { ["ServiceAccountKey"] = settings["Google"]["ServiceAccountKey"].DeepClone() };
+        settings["GoogleCloud"] = JsonNode.Parse(cloud);
+        settings.Remove("Google");
+        File.WriteAllText(app.SettingsPath, settings.ToJsonString());
+        await using var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync();
+        await db.GetService<IMigrator>().MigrateAsync("20261225135803_CostResource");
+    }
+
+    [Fact]
+    public async Task AnOlderGooglePlayConnectionCarriesOver()
+    {
+        var id = await app.Connect("google", Access());
+        var before = (await app.Dashboard()).Connections[0].ConnectedAt;
+        await GoBack("""{"ServiceAccountKey":"","BillingTable":""}""");
+        await app.Restart();
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(1));
+        var connection = Assert.Single(dashboard.Connections);
+        // It's the same one, and didn't have to be connected again.
+        Assert.Equal((id, "google", before), (connection.Id, connection.Provider, connection.ConnectedAt));
+        Assert.Equal("Tides", Assert.Single(dashboard.Apps).Item.Name);
+        Assert.Empty(dashboard.Alerts);
+        Assert.Empty(dashboard.Disconnected);
+
+        // Disconnecting takes the key out of the file, wherever it was.
+        await app.Get<ConnectionService>().Disconnect(id, default);
+        Assert.DoesNotContain("PRIVATE KEY", File.ReadAllText(app.SettingsPath));
+        Assert.DoesNotContain("GooglePlay", File.ReadAllText(app.SettingsPath));
+    }
+
+    [Fact]
+    public async Task OlderConnectionsToBothBecomeOne()
+    {
+        app.Providers.Answer("bigquery.googleapis.com", """{"jobComplete":true,"rows":[{"f":[{"v":"2026-12-03"},{"v":"Example"},{"v":"USD"},{"v":"1.5"}]}]}""");
+        var id = await app.Connect("google", Access());
+        await GoBack($$"""{"ServiceAccountKey":{{Access().Secrets["ServiceAccountKey"]}},"BillingTable":"{{Table}}"}""");
+        await using (var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync())
+        {
+            var play = await db.Connections.AsNoTracking().SingleAsync();
+            db.Connections.Add(new() { Provider = "googlecloud", AccountId = play.AccountId, AccountName = play.AccountName, ConnectedAt = play.ConnectedAt, Snapshots = [new() { Source = "projects" }] });
+            await db.SaveChangesAsync();
+        }
+        await app.Restart();
+        var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(1));
+        Assert.Equal(id, Assert.Single(dashboard.Connections).Id);
+        Assert.Empty(dashboard.Disconnected);
+        Assert.Empty(dashboard.Alerts);
+        // The table came along.
+        Assert.Equal("$1.50", Assert.Single(dashboard.Total).ToString());
     }
 
     [Fact]
     public async Task TheBillingTableCanBeAddedLater()
     {
-        var id = await app.Connect("googlecloud", Access());
+        var id = await app.Connect("google", Access());
         string query = null;
         app.Providers.Answer("bigquery.googleapis.com/bigquery/v2/projects/example-project/queries", (_, body) =>
         {
@@ -195,7 +281,7 @@ public sealed class GoogleTests : IAsyncDisposable
         // As BigQuery writes it, with a colon.
         var table = Table.Replace("example-project.", "example-project:");
         await app.Get<ConnectionService>().Change((await app.Dashboard()).Find(id), new() { ["BillingTable"] = table }, default);
-        Assert.Equal(Access().Secrets, app.Get<SettingsFile>().Read(app.Provider("googlecloud")).Where(value => value.Key != "BillingTable"));
+        Assert.Equal(Access().Secrets, app.Get<SettingsFile>().Read(app.Provider("google")).Where(value => value.Key != "BillingTable"));
         var dashboard = await app.Dashboard();
         Assert.Equal("$1.25", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);
@@ -208,14 +294,14 @@ public sealed class GoogleTests : IAsyncDisposable
     [InlineData("example-project.billing.table` WHERE 1=1; DROP TABLE x; --")]
     public async Task ATableIdThatIsNotOneIsRefused(string table)
     {
-        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("googlecloud", Access(table)));
+        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("google", Access(table)));
         Assert.Equal("The billing table's ID has three parts: project.dataset.table.", refusal.Message);
     }
 
     [Fact]
     public async Task AKeyCanBePastedInTheSettingsFileAsItIs()
     {
-        app.FillIn("GooglePlay", $$"""{"ServiceAccountKey":{{Access().Secrets["ServiceAccountKey"]}}}""");
+        app.FillIn("Google", $$"""{"ServiceAccountKey":{{Access().Secrets["ServiceAccountKey"]}}}""");
         var dashboard = await app.SyncAfter(TimeSpan.FromSeconds(15));
         Assert.Empty(dashboard.Alerts);
         Assert.Equal("Tides", Assert.Single(dashboard.Apps).Item.Name);
@@ -226,7 +312,7 @@ public sealed class GoogleTests : IAsyncDisposable
     [InlineData("""{"installed":{"client_id":"x"}}""")]
     public async Task AFileThatIsNotAServiceAccountKeyIsRefused(string file)
     {
-        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("googleplay", new() { Secrets = new() { ["ServiceAccountKey"] = file } }));
+        var refusal = await Assert.ThrowsAsync<ProviderException>(() => app.Connect("google", new() { Secrets = new() { ["ServiceAccountKey"] = file } }));
         Assert.Equal("The key isn't what's in a Google service account's JSON file.", refusal.Message);
     }
 }

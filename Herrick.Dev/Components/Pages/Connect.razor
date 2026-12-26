@@ -39,18 +39,25 @@
                 </tbody>
             </table>
         </div>
-        <ol>
-            @foreach (var step in provider.Steps)
+        @foreach (var part in provider.Steps.GroupBy(step => step.Part))
+        {
+            @if (part.Key is not null)
             {
-                <li>
-                    @step.Text&#32;
-                    @if (step.Url is not null)
-                    {
-                        <Anchor Href="@step.Url">@step.Link</Anchor>
-                    }
-                </li>
+                <h3>@part.Key</h3>
             }
-        </ol>
+            <ol>
+                @foreach (var step in part)
+                {
+                    <li>
+                        @step.Text&#32;
+                        @if (step.Url is not null)
+                        {
+                            <Anchor Href="@step.Url">@step.Link</Anchor>
+                        }
+                    </li>
+                }
+            </ol>
+        }
         <p><strong>Charges:</strong> @provider.Charges</p>
     </section>
 
@@ -162,7 +169,7 @@ else
         {
             try
             {
-                return provider.Address(new() { Secrets = values });
+                return provider.Address(new() { Secrets = Entered() });
             }
             catch (ProviderException)
             {
@@ -222,6 +229,9 @@ else
 
     // A key that's in the settings file already doesn't have to be entered again.
     bool IsRequired(Field field) => !field.IsOptional && !(field.IsSecret && saved.ContainsKey(field.Key));
+
+    Dictionary<string, string> Entered() => provider.Fields.ToDictionary(field => field.Key,
+        field => field.IsSecret && values[field.Key].Length == 0 ? saved.GetValueOrDefault(field.Key, "") : values[field.Key]);
 
     async Task Copy()
     {
@@ -290,8 +300,7 @@ else
     {
         access = provider.SignsIn
             ? new() { Settings = connection?.Settings ?? [] }
-            : Access.From(provider, provider.Fields.ToDictionary(field => field.Key,
-                field => field.IsSecret && values[field.Key].Length == 0 ? saved.GetValueOrDefault(field.Key) : values[field.Key]));
+            : Access.From(provider, Entered());
         var verified = await Connections.Verify(provider, access, leaving.Token);
         if (connection is null)
         {
@@ -330,8 +339,9 @@ else
 
     async Task Save()
     {
-        await Connections.Save(provider, account, access, tests, leaving.Token);
-        Navigation.NavigateTo("/");
+        var id = await Connections.Save(provider, account, access, tests, leaving.Token);
+        // Its own page says what's still missing.
+        Navigation.NavigateTo(tests.Values.Any(outcome => outcome.Data?.Note is not null) ? $"/connections/{id}" : "/");
     }
 
     async Task Try(Func<Task> action)

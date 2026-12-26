@@ -155,7 +155,8 @@ public sealed class Dashboard
 
     public Provider ProviderOf(Connection connection) => providers.Find(provider => provider.Id == connection.Provider);
 
-    public List<Feed> FeedsFor(Section section) => feeds.FindAll(feed => feed.Source.Section == section);
+    /// <summary>What fills a part of the Home page. A source with a reason to be empty isn't expected to.</summary>
+    public List<Feed> FeedsFor(Section section) => feeds.FindAll(feed => feed.Source.Section == section && feed.Snapshot?.Data?.Note is null);
 
     public IEnumerable<Feed> FeedsOf(Connection connection)
     {
@@ -239,14 +240,14 @@ public sealed class Dashboard
         var lines = new List<SpendingLine>();
         foreach (var connection in Connections)
         {
-            var sources = ProviderOf(connection).Sources;
-            if (Array.Find(sources, source => source.Id == Source.Spending) is { } spending)
+            var own = feeds.FindAll(feed => feed.Connection == connection);
+            if (own.Find(feed => feed.Source.Id == Source.Spending) is { } spending)
             {
-                lines.Add(Charged(connection, spending, costs));
+                lines.Add(Charged(spending, costs));
             }
-            else if (Array.Exists(sources, source => source.Id == Source.Balance))
+            else if (own.Find(feed => feed.Source.Id == Source.Balance) is { } balance)
             {
-                lines.Add(Used(connection, balances));
+                lines.Add(Used(balance, balances));
             }
         }
 
@@ -275,15 +276,9 @@ public sealed class Dashboard
     }
 
     // What the provider says it charged.
-    SpendingLine Charged(Connection connection, Source source, List<DailyCost> costs)
+    SpendingLine Charged(Feed feed, List<DailyCost> costs)
     {
-        var (name, page) = (ProviderOf(connection).Name, PageOf(connection));
-        var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == source.Id);
-        if (feed is null)
-        {
-            var setting = Array.Find(ProviderOf(connection).Fields, field => field.Key == source.Setting);
-            return new(name, null, $"needs a {setting.Label.ToLowerInvariant()}", page);
-        }
+        var (connection, name, page) = (feed.Connection, feed.Provider.Name, PageOf(feed.Connection));
         if (MissingFrom(feed) is { } reason)
         {
             return new(name, null, reason, page);
@@ -303,15 +298,14 @@ public sealed class Dashboard
     }
 
     // What went out of a prepaid balance.
-    SpendingLine Used(Connection connection, List<BalanceReading> balances)
+    SpendingLine Used(Feed feed, List<BalanceReading> balances)
     {
-        var (name, page) = (ProviderOf(connection).Name, PageOf(connection));
-        var feed = feeds.Find(f => f.Connection == connection && f.Source.Id == Source.Balance);
+        var (name, page) = (feed.Provider.Name, PageOf(feed.Connection));
         if (MissingFrom(feed) is { } reason)
         {
             return new(name, null, reason, page);
         }
-        var readings = ReadingsOf(connection, balances);
+        var readings = ReadingsOf(feed.Connection, balances);
         var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
         var thisMonth = Fallen(readings, clock.MonthStart);
         return new(name, [thisMonth], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page)

@@ -54,8 +54,7 @@ public static class Server
         services.AddSingleton<Provider, Azure>();
         services.AddSingleton<Provider, GitHub>();
         services.AddSingleton<Provider, Apple>();
-        services.AddSingleton<Provider, GooglePlay>();
-        services.AddSingleton<Provider, GoogleCloud>();
+        services.AddSingleton<Provider, Google>();
         services.AddSingleton<Provider, X>();
         services.AddSingleton<Provider, BrightData>();
         services.AddSingleton<Provider, Websites>();

@@ -21,6 +21,9 @@ public sealed record SourceData
     /// <summary>What's left of prepaid credit.</summary>
     public Money Balance { get; init; }
 
+    /// <summary>Why there's nothing to show, when the user may have left it that way on purpose.</summary>
+    public string Note { get; init; }
+
     /// <summary>Daily charges. They're saved in a table of their own, so the snapshot leaves them out.</summary>
     [JsonIgnore]
     public List<Cost> Costs { get; init; } = [];

@@ -294,7 +294,7 @@ else
         <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.Resources" Account="feed.Connection">
             @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
             {
-                <ResourceList Resources="resources" Charges="Dashboard.Spending.Find(line => line.Name == feed.Provider.Name).Charges" />
+                <ResourceList Resources="resources" Charges="@(Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)?.Charges ?? [])" />
             }
         </Panel>
     }
