@@ -63,7 +63,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and **Refresh all** checks every account.
+- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
 - Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday.
 - **Charges by service** lists what each account charged you for: this month's eight largest, and the rest once you open them.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.

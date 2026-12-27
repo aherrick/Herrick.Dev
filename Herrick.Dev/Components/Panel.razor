@@ -1,5 +1,6 @@
 @* A part of the Home page: how fresh it is, a button to refresh it, and what it shows. *@
 @inject Clock Clock
+@inject SyncService Sync
 
 <section class="card">
     <div class="head">
@@ -23,7 +24,7 @@
         </span>
         @if (feeds.Count > 0)
         {
-            <SyncButton IsIcon Wanted="(connection, source) => Account is null ? source.Section == Section : connection.Id == Account.Id" />
+            <SyncButton IsIcon IsBusy="isSyncing" Wanted="(connection, source) => Account is null ? source.Section == Section : connection.Id == Account.Id" />
         }
     </div>
     @ChildContent
@@ -41,6 +42,8 @@
 
     List<Feed> feeds = [];
     List<Feed> synced = [];
+
+    bool isSyncing => feeds.Exists(feed => Sync.IsSyncing(feed.Connection, feed.Source));
 
     protected override void OnParametersSet()
     {

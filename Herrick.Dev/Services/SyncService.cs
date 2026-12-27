@@ -18,11 +18,17 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
     static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
 
     readonly ConcurrentDictionary<int, Gate> gates = [];
+    // For each account that's syncing, the sources that aren't back yet.
+    readonly ConcurrentDictionary<int, List<Source>> pending = [];
 
     /// <summary>Raised when something on the dashboard may have changed, on whichever thread changed it.</summary>
     public event Action Changed;
 
     public void NotifyChanged() => Changed?.Invoke();
+
+    /// <summary>Whether a source is being asked now, or is next in line.</summary>
+    public bool IsSyncing(Connection connection, Source source) =>
+        pending.TryGetValue(connection.Id, out var sources) && sources.Exists(other => other.Id == source.Id);
 
     /// <summary>Syncs what's due, which after a restart is whatever came due in the meantime.</summary>
     public Task SyncDue(CancellationToken ct) => Sync(IsDue, ct);
@@ -59,15 +65,24 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         }
 
         var access = Open(provider, connection);
-        foreach (var source in provider.SourcesFor(connection.Settings).Where(source => wanted(connection, source)).ToList())
+        var sources = provider.SourcesFor(connection.Settings).Where(source => wanted(connection, source)).ToList();
+        try
         {
-            var outcome = await Fetch(provider, source, access, ct);
-            await Record(db, connection, source, outcome, ct);
-            await db.SaveChangesAsync(ct);
-            NotifyChanged();
-            if (outcome.Problem == Problem.SignIn)
+            while (sources is [var source, ..])
             {
-                break;
+                pending[id] = sources;
+                NotifyChanged();
+                var outcome = await Fetch(provider, source, access, ct);
+                await Record(db, connection, source, outcome, ct);
+                await db.SaveChangesAsync(ct);
+                sources = outcome.Problem == Problem.SignIn ? [] : sources[1..];
+            }
+        }
+        finally
+        {
+            if (pending.TryRemove(id, out _))
+            {
+                NotifyChanged();
             }
         }
     }

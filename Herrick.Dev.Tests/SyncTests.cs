@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
@@ -6,7 +8,7 @@ using Herrick.Dev.Services;
 namespace Herrick.Dev.Tests;
 
 /// <summary>When sources are asked, and what happens when that fails.</summary>
-public sealed class SyncTests : IAsyncDisposable
+public sealed partial class SyncTests : IAsyncDisposable
 {
     readonly TestApp app = new();
 
@@ -45,10 +47,68 @@ public sealed class SyncTests : IAsyncDisposable
         app.Time.Now += TimeSpan.FromDays(1);
         app.Providers.Requests.Clear();
         var synced = new TaskCompletionSource();
-        app.Get<SyncService>().Changed += () => synced.TrySetResult();
+        app.Get<SyncService>().Changed += () =>
+        {
+            // It also says so when it starts.
+            if (app.Providers.Requests.Count > 0)
+            {
+                synced.TrySetResult();
+            }
+        };
         await app.Start();
         await synced.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.NotEmpty(app.Providers.Requests);
+    }
+
+    [GeneratedRegex("""<h2>([^<]*)</h2>(?:(?!<h2>).)*?class="icon" title="Checking""", RegexOptions.Singleline)]
+    private static partial Regex Turning();
+
+    // The cards whose arrow turns, as somebody who opens the page now sees them.
+    string CardsBeingRefreshed()
+    {
+        using var http = new HttpClient();
+        using var page = new StreamReader(http.Send(new(HttpMethod.Get, app.Url)).Content.ReadAsStream());
+        return string.Join(", ", Turning().Matches(page.ReadToEnd()).Select(card => card.Groups[1].Value));
+    }
+
+    [Fact]
+    public async Task ACardShowsThatItIsBeingRefreshedUntilWhatIsOnItIsBack()
+    {
+        var seen = new ConcurrentQueue<string>();
+        void Watch(string address, string answer) => app.Providers.Answer(address, (_, _) =>
+        {
+            seen.Enqueue(CardsBeingRefreshed());
+            return FakeProviders.Json(answer);
+        });
+        // With a plan, there's a card for its minutes too.
+        Watch("api.github.com/user", """{"id":42,"login":"ada","plan":{"name":"free"}}""");
+        Watch("/user/repos", "[]");
+        Watch("/settings/billing/usage", """{"usageItems":[]}""");
+        await app.Start();
+        await ConnectGitHub();
+        seen.Clear();
+        await app.Get<SyncService>().Sync((_, _) => true, default);
+        // The builds are first. What GitHub charges is on two cards.
+        Assert.Equal(["Spending, GitHub Actions minutes, GitHub", "Spending, GitHub Actions minutes"], seen.Distinct());
+        Assert.Empty(CardsBeingRefreshed());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    // The rest isn't asked for then.
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task NoCardKeepsWaitingForWhatWentWrong(HttpStatusCode status)
+    {
+        await ConnectBrightData();
+        await app.Start();
+        var seen = "";
+        app.Providers.Answer("/customer/balance", (_, _) =>
+        {
+            seen = CardsBeingRefreshed();
+            return FakeProviders.Json("""{"balance":50}""", status);
+        });
+        await app.Get<SyncService>().Sync((_, _) => true, default);
+        Assert.Equal(("Spending", ""), (seen, CardsBeingRefreshed()));
     }
 
     [Fact]

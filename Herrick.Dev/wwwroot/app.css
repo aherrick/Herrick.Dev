@@ -70,6 +70,8 @@ button:disabled { cursor: default; opacity: .6; }
 .icon { flex: none; padding: 6px; border: 0; color: var(--ink-2); background: none; line-height: 0; }
 .icon:hover { color: var(--ink); }
 .icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* It turns until what's on its card is back. */
+.icon:disabled { color: var(--accent); opacity: 1; }
 .icon:disabled svg { animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .primary { color: #ffffff; background: var(--accent); border-color: transparent; }
