@@ -43,6 +43,9 @@ public sealed record Charge(string Item, string Resource, List<Money> Months)
 
     public decimal Total => Months.Sum(month => month.Amount);
 
+    /// <summary>What it cost when, in those months.</summary>
+    public List<(DateOnly Date, Money Amount)> Days { get; init; } = [];
+
     /// <summary>The resource isn't there anymore.</summary>
     public bool IsDeleted { get; init; }
 }
@@ -67,11 +70,21 @@ public sealed record SpendingLine(string Name, List<List<Money>> Months, string 
     public List<Charge> Charges { get; init; } = [];
 }
 
-/// <summary>What was spent by the end of each day, from the first of the month.</summary>
-/// <param name="ThisMonth">Up to today.</param>
-/// <param name="LastMonth">Empty when it isn't known.</param>
-/// <param name="Months">What each month came to, from the first one with charges up to this one.</param>
-public sealed record Trend(List<Money> ThisMonth, List<Money> LastMonth, List<(DateOnly Start, Money Total)> Months);
+/// <summary>What was spent by the end of each day of a month, from the first. This month's days go up to today.</summary>
+public sealed record MonthByDay(DateOnly Start, List<Money> Days)
+{
+    public Money Total => Days[^1];
+}
+
+/// <summary>How spending went, for all accounts together or for one service.</summary>
+/// <param name="Months">From the first one with charges up to this one. Last month is there whenever it's known.</param>
+public sealed record Trend(List<MonthByDay> Months)
+{
+    public List<Money> ThisMonth => Months[^1].Days;
+
+    /// <summary>Empty when it isn't known.</summary>
+    public List<Money> LastMonth => Months.Count > 1 ? Months[^2].Days : [];
+}
 
 public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow)
 {
@@ -189,6 +202,9 @@ public sealed class Dashboard
 
     /// <summary>Null when nothing was charged, or in several currencies, as those can't be compared.</summary>
     public Trend Trend { get; }
+
+    /// <summary>The same for one service, over the same months.</summary>
+    public Trend TrendOf(Charge charge) => new(AddUp(charge.Days, Trend.Months.Select(month => month.Start)));
 
     /// <summary>What this month comes to if it goes on like it did until yesterday, or null when that can't be said.</summary>
     public Money Pace
@@ -316,18 +332,19 @@ public sealed class Dashboard
         var listing = feeds.Find(f => f.Connection == connection && f.Source.Section == Section.Resources)?.Snapshot;
         var listed = listing?.Data?.Resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var own = costs.FindAll(cost => cost.ConnectionId == connection.Id);
-        List<Charge> charges = [.. own.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
-            .Select(group => new Charge(group.Key.Item, group.Key.Resource, ByMonth(group.Select(cost => (cost.Date, cost.Amount)), group.Key.Currency))
+        List<Charge> charges = [.. own.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency), cost => (cost.Date, Amount: new Money(cost.Amount, cost.Currency)))
+            .Select(group => new Charge(group.Key.Item, group.Key.Resource, ByMonth(group, group.Key.Currency))
             {
+                Days = [.. group],
                 // One made since the resources were listed isn't among them either. Azure's days are in UTC.
                 IsDeleted = group.Key.Resource is not null && listed?.Contains(group.Key.Resource) == false
-                    && group.Min(cost => cost.Date) < DateOnly.FromDateTime(listing.SucceededAt.Value.UtcDateTime)
+                    && group.Min(day => day.Date) < DateOnly.FromDateTime(listing.SucceededAt.Value.UtcDateTime)
             }).OrderByDescending(charge => charge.Total)];
         // A month without charges has none, rather than some that come to zero.
         List<List<Money>> months = [.. Months.Select((_, index) => Money.Total(charges.Select(charge => charge.Months[index]).Where(money => money.Amount != 0)))];
         return new(name, months, Since(feed), page)
         {
-            Days = [.. own.Select(cost => (cost.Date, new Money(cost.Amount, cost.Currency)))],
+            Days = [.. charges.SelectMany(charge => charge.Days)],
             Charges = charges
         };
     }
@@ -344,18 +361,17 @@ public sealed class Dashboard
         var first = readings[0].At;
         var since = Months.FirstOrDefault(month => first <= clock.StartOf(month), clock.MonthStart);
         var falls = Falls(readings).Where(fall => fall.Date >= since).ToList();
-        var sums = ByMonth(falls.Select(fall => (fall.Date, fall.Amount.Amount)), readings[0].Currency);
-        return new(name, [.. Months.Zip(sums, (month, sum) => month < since ? null : new List<Money> { sum })],
+        return new(name, [.. Months.Zip(ByMonth(falls, readings[0].Currency), (month, sum) => month < since ? null : new List<Money> { sum })],
             Since(feed) ?? (first <= clock.StartOf(clock.MonthStart) ? null : $"before {clock.When(first)}"), page)
         {
             Days = falls
         };
     }
 
-    List<Money> ByMonth(IEnumerable<(DateOnly Date, decimal Amount)> days, string currency)
+    List<Money> ByMonth(IEnumerable<(DateOnly Date, Money Amount)> days, string currency)
     {
         // Azure's days are in UTC, so its next month can begin while it's still this one here.
-        var byMonth = days.ToLookup(day => Months.LastOrDefault(month => month <= day.Date), day => day.Amount);
+        var byMonth = days.ToLookup(day => Months.LastOrDefault(month => month <= day.Date), day => day.Amount.Amount);
         return [.. Months.Select(month => new Money(byMonth[month].Sum(), currency))];
     }
 
@@ -373,20 +389,22 @@ public sealed class Dashboard
         {
             return null;
         }
+        var trend = new Trend([.. AddUp(days, Months).SkipWhile(month =>
+            month.Start < clock.LastMonthStart ? month.Total.Amount <= 0 : month.Start < clock.MonthStart && LastMonth is null)]);
+        // There can be nothing but a refund.
+        return trend.Months.Exists(month => month.Days.Exists(money => money.Amount > 0)) ? trend : null;
+    }
+
+    List<MonthByDay> AddUp(List<(DateOnly Date, Money Amount)> days, IEnumerable<DateOnly> months)
+    {
         // Azure's days are in UTC, so its next one can begin while it's still today here.
         var byDay = days.ToLookup(day => day.Date > clock.Today ? clock.Today : day.Date, day => day.Amount.Amount);
-        var trend = new Trend(AddUp(clock.MonthStart, clock.Today), LastMonth is null ? [] : AddUp(clock.LastMonthStart, clock.MonthStart.AddDays(-1)),
-            [.. Months.Select(month => (Start: month, Total: AddUp(month, month.AddMonths(1).AddDays(-1))[^1]))
-                .SkipWhile(month => month.Total.Amount <= 0)]);
-        // There can be nothing but a refund.
-        return trend.ThisMonth.Concat(trend.LastMonth).Any(money => money.Amount > 0) ? trend : null;
-
-        List<Money> AddUp(DateOnly first, DateOnly last)
+        return [.. months.Select(month =>
         {
             var sum = days[0].Amount with { Amount = 0 };
-            return [.. Enumerable.Range(first.DayNumber, last.DayNumber - first.DayNumber + 1)
-                .Select(day => sum = sum with { Amount = sum.Amount + byDay[DateOnly.FromDayNumber(day)].Sum() })];
-        }
+            var last = month == clock.MonthStart ? clock.Today.Day : DateTime.DaysInMonth(month.Year, month.Month);
+            return new MonthByDay(month, [.. Enumerable.Range(0, last).Select(day => sum = sum with { Amount = sum.Amount + byDay[month.AddDays(day)].Sum() })]);
+        })];
     }
 
     static string PageOf(Connection connection) => $"/connections/{connection.Id}";

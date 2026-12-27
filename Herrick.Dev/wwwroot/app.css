@@ -3,6 +3,7 @@
     --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.10); --wash: rgba(11, 11, 11, 0.05);
     --accent: #257de0; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+    --line-2: #dc6a10; --line-3: #007f61; --line-4: #7b2d9b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -11,6 +12,7 @@
         --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
         --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
         --accent: #338ced;
+        --line-2: #e9763a; --line-3: #0db28f; --line-4: #9343bc;
     }
 }
 
@@ -168,12 +170,18 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .bar > span { display: block; min-width: 2px; height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .bar.rest > span { background: var(--axis); }
 
+.service { width: auto; max-width: 100%; field-sizing: content; }
+/* A color for each month, by how long ago it is. Any two can be told apart, also when color blind. */
+.ago-0 { --line: var(--accent); }
+.ago-1 { --line: color-mix(in srgb, var(--ink-2) 70%, var(--surface)); }
+.ago-2 { --line: var(--line-2); }
+.ago-3 { --line: var(--line-3); }
+.ago-4 { --line: var(--line-4); }
 /* The lines are drawn to fill it, and what's written around them stays the same size. */
 .chart { position: relative; height: 120px; margin: 20px 76px 36px 40px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
 .chart svg * { fill: none; stroke: var(--grid); vector-effect: non-scaling-stroke; }
-.chart polyline { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.chart .last { stroke: color-mix(in srgb, var(--ink-2) 70%, var(--surface)); }
+.chart polyline { stroke: var(--line); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chart div > span { position: absolute; transform: translate(0, -50%); color: var(--ink-2); white-space: nowrap; }
 .chart .amount { right: 100%; padding-right: 8px; }
 .chart .day { top: calc(100% + 16px); transform: translate(-50%, -50%); }
@@ -185,12 +193,15 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .chart li > span { position: absolute; top: 0; left: calc(50% + 8px); z-index: 1; display: grid; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); white-space: nowrap; opacity: 0; pointer-events: none; }
 .chart li:nth-child(n + 17) > span { left: auto; right: calc(50% + 8px); }
 .chart li:hover > span { opacity: 1; }
+.chart i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--line); }
 .chart li:hover::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px solid var(--axis); }
-/* A column for each month, under the lines and in their colors. */
+/* A column for each month, under the lines. Those that are drawn have the same color. */
 .months { display: flex; align-items: flex-end; margin: 0 76px 20px 40px; padding: 0; list-style: none; font-size: 12px; }
-.months li { flex: 1; display: flex; flex-direction: column-reverse; align-items: center; margin: 0; color: var(--ink-2); }
-.months .column { width: 24px; margin: 2px 0 4px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--ink-2) 70%, var(--surface)); }
-.months li:last-child .column { background: var(--accent); }
+.months li { flex: 1; margin: 0; }
+.months button { display: flex; flex-direction: column-reverse; align-items: center; width: 100%; padding: 4px 0; border: 0; background: none; color: var(--ink-2); }
+.months button:hover { background: var(--wash); }
+.months .column { width: 24px; margin: 2px 0 4px; border-radius: 4px 4px 0 0; background: var(--axis); }
+.months [aria-pressed="true"] .column { background: var(--line); }
 
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--ink-2); }

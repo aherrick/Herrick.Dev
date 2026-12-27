@@ -60,6 +60,38 @@ public sealed class SpendingTests : IAsyncDisposable
         Assert.Contains($"November 30: {expected} Bright Data balance", await app.Read("/"));
     }
 
+    [Fact]
+    public async Task TheGraphCanShowOneServiceOverTheSameMonths()
+    {
+        app.Providers.Answer("/costs/export/json", """
+            {"2026-09-02":{"SERP API":3},"2026-11-02":{"Web Unlocker":4},"2026-12-14":{"Web Unlocker":1,"SERP API":2}}
+            """);
+        var dashboard = await Connect();
+        var charges = Assert.Single(dashboard.Spending).Charges;
+        var (serp, unlocker) = (dashboard.TrendOf(charges[0]), dashboard.TrendOf(charges[1]));
+        Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $0.00", "Dec $2.00"], serp.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Equal([.. Enumerable.Repeat("$0.00", 13), "$2.00", "$2.00"], serp.ThisMonth.Select(money => $"{money}"));
+        // September is there too, although this one cost nothing yet.
+        Assert.Equal(["Sep $0.00", "Oct $0.00", "Nov $4.00", "Dec $1.00"], unlocker.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        // At first it's all of them, in this month and the last.
+        await app.Start();
+        var home = await app.Read("/");
+        Assert.Contains("All services SERP API Web Unlocker $0 $2 $4", home);
+        Assert.Contains("December 15: $3.00 November 15: $4.00 November 16: $4.00", home);
+        Assert.Contains("November 30: $4.00 Sep $3.00 Oct $0.00 Nov $4.00 Dec $3.00", home);
+    }
+
+    [Fact]
+    public async Task ChargesFromLongAgoAloneAreStillInTheGraph()
+    {
+        Charge(("2026-09-10", 7));
+        Assert.Null((await Connect()).Pace);
+        await app.Start();
+        var home = await app.Read("/");
+        Assert.Contains("None yet this month. Last month had no charges.", home);
+        Assert.Contains("November 30: $0.00 Sep $7.00 Oct $0.00 Nov $0.00 Dec $0.00", home);
+    }
+
     [Theory]
     [InlineData(0, "$31.00")]
     // Today isn't over, so what's usual still counts.
