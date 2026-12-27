@@ -21,6 +21,8 @@ public sealed record SourceData
     /// <summary>What's left of prepaid credit.</summary>
     public Money Balance { get; init; }
 
+    public BuildMinutes Minutes { get; init; }
+
     /// <summary>Why there's nothing to show, when the user may have left it that way on purpose.</summary>
     public string Note { get; init; }
 
@@ -55,7 +57,12 @@ public enum ReleaseState
 /// <param name="Detail">What the state alone doesn't say, such as "day 3 of 7".</param>
 /// <param name="Icon">Its address, or null when the store doesn't give one.</param>
 public sealed record AppRelease(string Id, string Name, string Store, string Live, string Next, ReleaseState State,
-    string Detail, string Url, string Icon = null);
+    string Detail, string Url, string Icon = null)
+{
+    /// <summary>Nobody can get it yet, and nothing is on its way.</summary>
+    [JsonIgnore]
+    public bool IsDraft => Live is null && State is ReleaseState.None or ReleaseState.Draft;
+}
 
 /// <param name="Problem">Why visitors can't use the site, or null when it's up.</param>
 /// <param name="CertificateExpires">Null for a site without HTTPS, or one that didn't get as far as a certificate.</param>
@@ -87,6 +94,19 @@ public sealed record Repo(string Name, string Url, DateTimeOffset? PushedAt)
 public sealed record Build(BuildResult Result, string Conclusion = null, string Workflow = null, string Branch = null,
     DateTimeOffset? At = null, string Url = null);
 
+/// <summary>When a concern about a resource matters, the most pressing last.</summary>
+public enum Urgency
+{
+    Later = -1,
+    /// <summary>For as long as the resource costs something.</summary>
+    IfItCosts,
+    Now
+}
+
+/// <summary>The minutes of builds a plan includes each month, and how many of this month's are used.</summary>
+/// <param name="Url">Where to see and change what happens after that.</param>
+public sealed record BuildMinutes(int Used, int Included, string Url);
+
 /// <summary>Something running in a cloud account.</summary>
 public sealed record Resource(string Name, string Type, string Group, string Location, string Url)
 {
@@ -98,6 +118,9 @@ public sealed record Resource(string Name, string Type, string Group, string Loc
 
     /// <summary>What speaks for taking a look at it, such as that nobody uses it.</summary>
     public List<string> Concerns { get; init; } = [];
+
+    /// <summary>Of the most pressing one.</summary>
+    public Urgency Urgency { get; init; }
 }
 
 /// <param name="Last">The last day it was used, or null when that's longer ago than the provider remembers.</param>
@@ -130,16 +153,19 @@ public sealed record Money(decimal Amount, string Currency)
     public static List<Money> Total(IEnumerable<Money> amounts) =>
         [.. amounts.GroupBy(money => money.Currency).Select(group => new Money(group.Sum(money => money.Amount), group.Key))];
 
-    public override string ToString()
+    /// <summary>"$63" for an estimate of $62.66. Small amounts keep their cents.</summary>
+    public string Roughly => Math.Abs(Amount) >= 10 || decimal.IsInteger(Amount) ? Write("N0") : ToString();
+
+    // A fraction of a cent isn't nothing.
+    public override string ToString() => Amount is > 0 and < 0.005m ? $"<{Symbol}0.01" : Write("N2");
+
+    string Symbol => Currency switch
     {
-        var symbol = Currency switch
-        {
-            "USD" => "$",
-            "EUR" => "€",
-            "GBP" => "£",
-            _ => $"{Currency} "
-        };
-        // A fraction of a cent isn't nothing.
-        return Amount is > 0 and < 0.005m ? $"<{symbol}0.01" : $"{(Amount < 0 ? "-" : "")}{symbol}{Math.Abs(Amount):N2}";
-    }
+        "USD" => "$",
+        "EUR" => "€",
+        "GBP" => "£",
+        _ => $"{Currency} "
+    };
+
+    string Write(string format) => $"{(Amount < 0 ? "-" : "")}{Symbol}{Math.Abs(Amount).ToString(format)}";
 }

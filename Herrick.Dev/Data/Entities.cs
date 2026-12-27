@@ -116,42 +116,9 @@ public sealed class ReleaseChange
     public ReleaseState State { get; set; }
 }
 
-public enum Repeats
+/// <summary>An alert the user muted. It stays out of the way, also when it comes back, until they unmute it.</summary>
+public sealed class MutedAlert
 {
-    Never,
-    Monthly,
-    Yearly
-}
-
-/// <summary>An expense or renewal the user added by hand, for what no provider reports.</summary>
-public sealed class ManualEntry
-{
-    public int Id { get; set; }
-
-    public string Name { get; set; }
-
-    /// <summary>Null for something that only expires.</summary>
-    public decimal? Amount { get; set; }
-
-    public string Currency { get; set; } = "USD";
-
-    /// <summary>A date it's charged or expires on. When it repeats, the others are counted forward from this one.</summary>
-    public DateOnly Date { get; set; }
-
-    public Repeats Repeats { get; set; }
-
-    public string Url { get; set; }
-
-    /// <summary>The date of a charge or expiry, counting from zero for <see cref="Date"/> itself.</summary>
-    DateOnly Occurrence(int index) => Repeats == Repeats.Yearly ? Date.AddYears(index) : Date.AddMonths(index);
-
-    /// <summary>The first date on or after <paramref name="today"/>, or <see cref="Date"/> itself if it doesn't repeat.</summary>
-    public DateOnly Next(DateOnly today) => Repeats == Repeats.Never
-        ? Date
-        : Enumerable.Range(0, int.MaxValue).Select(Occurrence).First(date => date >= today);
-
-    /// <summary>How often it was charged between two dates, both included.</summary>
-    public int Charges(DateOnly from, DateOnly to) => Repeats == Repeats.Never
-        ? Date >= from && Date <= to ? 1 : 0
-        : Enumerable.Range(0, int.MaxValue).Select(Occurrence).TakeWhile(date => date <= to).Count(date => date >= from);
+    /// <summary>What it's about, as its <see cref="Services.Alert.Key"/> says it.</summary>
+    public string Key { get; set; }
 }

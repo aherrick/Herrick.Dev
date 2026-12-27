@@ -100,21 +100,21 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
         return new() { Resources = resources };
     }
 
-    async Task<Resource> Describe(JsonNode resource, ILookup<string, string> concerns, Access access, CancellationToken ct)
+    async Task<Resource> Describe(JsonNode resource, ILookup<string, (string Why, Urgency Urgency)> concerns, Access access, CancellationToken ct)
     {
         var (id, type) = ((string)resource["id"], (string)resource["type"]);
         var (usage, usualDay) = Activity.TryGetValue(type, out var activity) ? await Use(id, activity, access, ct) : default;
-        List<string> why = [.. concerns[id]];
+        var own = concerns[id].ToList();
         // What was only just made may still be waiting for its first use.
         var isNew = (DateTimeOffset?)resource["createdTime"] > time.GetUtcNow().AddDays(-Month);
         if (usage is { Count: 0 } && !isNew)
         {
-            why.Add(usage.Last is { } last ? $"No {usage.Of} since {last:MMM d}." : $"No {usage.Of} in three months.");
+            own.Add((usage.Last is { } last ? $"No {usage.Of} since {last:MMM d}." : $"No {usage.Of} in three months.", Urgency.IfItCosts));
         }
         // Azure asks an app that's kept awake for a page every five minutes, which makes 288 a day.
         if (type.Equals(Site, StringComparison.OrdinalIgnoreCase) && usualDay is > 280 and < 300)
         {
-            why.Add("Hardly used. Nearly all of its requests are Azure's own, to keep it awake.");
+            own.Add(("Hardly used. Nearly all of its requests are Azure's own, to keep it awake.", Urgency.IfItCosts));
         }
         // /subscriptions/{id}/resourceGroups/{group}/providers/...
         return new((string)resource["name"], type, id.Split('/').ElementAtOrDefault(4), (string)resource["location"],
@@ -122,7 +122,8 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
         {
             Id = id,
             Usage = usage,
-            Concerns = why
+            Concerns = [.. own.Select(concern => concern.Why)],
+            Urgency = own.Select(concern => concern.Urgency).DefaultIfEmpty().Max()
         };
     }
 
@@ -164,9 +165,10 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
     }
 
     // What Azure itself knows to speak against a resource, by its ID.
-    async Task<ILookup<string, string>> Concerns(string subscription, List<JsonNode> resources, Access access, CancellationToken ct)
+    async Task<ILookup<string, (string Why, Urgency Urgency)>> Concerns(string subscription, List<JsonNode> resources, Access access, CancellationToken ct)
     {
-        var concerns = new List<(string Id, string Why)>();
+        var concerns = new List<(string Id, string Why, Urgency Urgency)>();
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var ids = resources.Select(resource => (string)resource["id"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Azure adds one of these to every app it keeps records of, and leaves it behind when those are deleted.
         foreach (var rule in await ListIfAny($"{subscription}/providers/Microsoft.AlertsManagement/smartDetectorAlertRules?api-version=2021-04-01", access, ct))
@@ -174,7 +176,7 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
             if ((string)rule["properties"]["scope"].AsArray().FirstOrDefault() is { } watched && !ids.Contains(watched)
                 && watched.StartsWith($"{subscription}/", StringComparison.OrdinalIgnoreCase))
             {
-                concerns.Add(((string)rule["id"], $"Left over. The Application Insights it watched, {watched.Split('/')[^1]}, was deleted."));
+                concerns.Add(((string)rule["id"], $"Left over. The Application Insights it watched, {watched.Split('/')[^1]}, was deleted.", Urgency.IfItCosts));
             }
         }
         // Only about what's out of date. Most of Microsoft's other advice is to pay for more, such as a second region.
@@ -183,13 +185,13 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
             var (about, more) = (advice["properties"], advice["properties"]["extendedProperties"]);
             if ((string)more?["recommendationSubCategory"] == "ServiceUpgradeAndRetirement")
             {
-                concerns.Add(((string)about["resourceMetadata"]["resourceId"],
-                    DateOnly.TryParse((string)more["retirementDate"], CultureInfo.InvariantCulture, out var end)
-                        ? $"Support for {more["retirementFeatureName"]} {(end < DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime) ? "ended" : "ends")} {end:MMM d, yyyy}."
-                        : $"{about["shortDescription"]["problem"]}."));
+                var (why, urgency) = DateOnly.TryParse((string)more["retirementDate"], CultureInfo.InvariantCulture, out var end)
+                    ? ($"Support for {more["retirementFeatureName"]} {(end < today ? "ended" : "ends")} {end:MMM d, yyyy}.", end < today.AddYears(1) ? Urgency.Now : Urgency.Later)
+                    : ($"{about["shortDescription"]["problem"]}.", Urgency.IfItCosts);
+                concerns.Add(((string)about["resourceMetadata"]["resourceId"], why, urgency));
             }
         }
-        return concerns.ToLookup(concern => concern.Id, concern => concern.Why, StringComparer.OrdinalIgnoreCase);
+        return concerns.ToLookup(concern => concern.Id, concern => (concern.Why, concern.Urgency), StringComparer.OrdinalIgnoreCase);
     }
 
     // A subscription that never used a part of Azure answers with an error, not with an empty list.

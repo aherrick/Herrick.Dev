@@ -1,0 +1,87 @@
+@* What was spent by the end of each day, this month against the last. Point at a day to see its amounts. *@
+@using System.Globalization
+@inject Clock Clock
+
+<figure class="chart" aria-label="@($"Spending by the end of each day in {thisMonth}{(Trend.LastMonth.Count > 0 ? $" and {lastMonth}" : "")}")">
+    <div aria-hidden="true">
+        <svg viewBox="0 0 30 100" preserveAspectRatio="none">
+            @foreach (var step in steps)
+            {
+                <line x2="30" y1="@Y(step)" y2="@Y(step)" />
+            }
+            <polyline class="last" points="@Line(Trend.LastMonth)" />
+            <polyline points="@Line(Trend.ThisMonth)" />
+        </svg>
+        @foreach (var step in steps)
+        {
+            <span class="amount" style="top: @Y(step)%">@step.Roughly</span>
+        }
+        @foreach (var day in new[] { 1, 10, 20, 30 })
+        {
+            <span class="day" style="left: @X(day)%">@day</span>
+        }
+        @if (Trend.LastMonth.Count > 0)
+        {
+            <span class="name" style="left: 100%; top: @Y(Trend.LastMonth[^1])%">@lastMonth</span>
+            @* In the first days there's no room for this one yet. The other tells which is which. *@
+            @if (today > 7)
+            {
+                <span class="name" style="@Beside">@thisMonth</span>
+            }
+        }
+        <span class="dot" style="left: @X(today)%; top: @Y(Trend.ThisMonth[^1])%"></span>
+    </div>
+    <ol>
+        @for (var day = 1; day <= Math.Max(today, Trend.LastMonth.Count); day++)
+        {
+            <li>
+                <span>
+                    @if (day <= today)
+                    {
+                        <span>@thisMonth @day: <b>@Trend.ThisMonth[day - 1]</b></span>
+                    }
+                    @if (day <= Trend.LastMonth.Count)
+                    {
+                        <span>@lastMonth @day: <b>@Trend.LastMonth[day - 1]</b></span>
+                    }
+                </span>
+            </li>
+        }
+    </ol>
+</figure>
+
+@code {
+    static readonly decimal[] Sizes = [1, 2, 2.5m, 5, 10];
+
+    [Parameter, EditorRequired] public Trend Trend { get; set; }
+
+    // The amounts with a line across, from zero to the first one that nothing exceeds.
+    List<Money> steps = [];
+
+    int today => Trend.ThisMonth.Count;
+    string thisMonth => $"{Clock.MonthStart:MMMM}";
+    string lastMonth => $"{Clock.LastMonthStart:MMMM}";
+
+    protected override void OnParametersSet()
+    {
+        var highest = Trend.ThisMonth.Concat(Trend.LastMonth).MaxBy(money => money.Amount);
+        // Three round steps at most, such as 25 for 72.
+        var unit = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)highest.Amount / 3)));
+        var step = unit * Sizes.First(size => unit * size * 3 >= highest.Amount);
+        steps = [.. Enumerable.Range(0, (int)Math.Ceiling(highest.Amount / step) + 1).Select(count => highest with { Amount = count * step })];
+    }
+
+    // Both in percent. Every month has the same width, so that its days line up with the other's.
+    static string X(int day) => Number((day - 1) / 0.3m);
+
+    string Y(Money money) => Number(100 - 100 * Math.Max(0, money.Amount) / steps[^1].Amount);
+
+    static string Number(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    string Line(List<Money> month) => string.Join(' ', month.Select((money, index) => $"{index},{Y(money)}"));
+
+    // Next to today's dot, on the side where neither line goes, as both only ever rise.
+    string Beside => Trend.ThisMonth[^1].Amount <= Trend.LastMonth[Math.Min(today, Trend.LastMonth.Count) - 1].Amount
+        ? $"left: {X(today)}%; top: clamp({Y(Trend.LastMonth[^1])}% + 16px, {Y(Trend.ThisMonth[^1])}% + 8px, 100% - 8px)"
+        : $"right: calc(100% - {X(today)}%); top: calc({Y(Trend.ThisMonth[^1])}% - 8px)";
+}

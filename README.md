@@ -4,7 +4,7 @@
 
 A Windows tray app with a dashboard for the apps, websites and paid services you run. It shows what's live or in review, what you've spent this month and what needs you. It runs on your own PC with your own accounts, and it only reads, unless you tell it to run a failed build again.
 
-![The dashboard with made-up accounts: what needs attention, then apps, websites and spending](assets/home.png)
+![The dashboard with made-up accounts: what needs attention, then apps, websites, spending, builds and Azure](assets/home.png)
 
 ## Install
 
@@ -14,7 +14,7 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 
 The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
 
-When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard.
+When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Mute** what you already know about, and it stays folded away, without notifications, until you unmute it.
 
 ## Settings
 
@@ -46,33 +46,33 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
-| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, and this month's charges | The GitHub CLI's sign-in |
+| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, this month's charges, and how many of your plan's Actions minutes are used | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google | Live versions, reviews and rollouts on Google Play, and what your Google Cloud projects cost this month. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
 | X | API credits left, and how fast they're used | An app's Bearer token |
 | Bright Data | Balance left and this month's charges | An API key with the Finance permission |
 | Websites | Whether your sites are up, and when their certificates and domains expire | A list of addresses |
 
-Under **Expenses**, add by hand what no provider reports, such as a membership or a domain.
-
 Azure and GitHub need no key, only their free command-line tools: the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) (`winget install Microsoft.AzureCLI`) and the [GitHub CLI](https://cli.github.com) (`winget install GitHub.cli`). If you've used `az login` or `gh auth login` on this PC, you're signed in already. If not, the dashboard takes you to the sign-in page. Those sign-ins can do more than read, but Herrick.Dev never does.
 
 - Azure shows the directory your current subscription is in. For another one, pick a subscription there with `az account set` before you connect.
 - GitHub shows the account that's active in the GitHub CLI. For another one, use `gh auth switch` before you connect.
-- GitHub shows charges only to a sign-in that asked for them, so you get a code to enter on its page once. The permission is `user`, which covers your profile too, as there's none for billing alone. Everything else works without it.
+- GitHub shows your plan and charges only to a sign-in that asked for them, so you get a code to enter on its page once. The permission is `user`, which covers your profile too, as there's none for billing alone. Everything else works without it.
 - **Run again** repeats only the jobs that failed, with the same code as before. To build newer code, push it or start the workflow on GitHub.
 - A repository gets a **VS Code** link when you have it cloned in a folder named `code`, `src`, `source`, `repos`, `git`, `dev` or `projects`, on a drive or in your user folder, or in `source\repos` or `Documents\GitHub` there.
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases and balances, and daily for billing, Azure resources and expirations. **Refresh** checks one area now, and **Refresh all** every account.
-- Spending lists what each account charged you for, beside last month's: this month's eight largest, and the rest once you open them.
+- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and **Refresh all** checks every account.
+- Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday.
+- **Charges by service** lists what each account charged you for: this month's eight largest, and the rest once you open them.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.
 - Set a **Budget** on an account's page, and it comes under **Needs attention** once a month costs more than that.
-- Under a prepaid balance is what you spent in the last 7 and 30 days. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.
+- Under a prepaid balance is what you spent in the last 7 and 30 days, and how long it lasts at that rate. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.
+- **Actions minutes** are what builds in your private repositories used of the 2,000 a month that GitHub Free includes, or 3,000 with Pro. They're counted by price, as GitHub does, so a minute on Windows or macOS counts for more than one on Linux. Public repositories and your own runners use none. From 80% on, that comes under **Needs attention**, as those builds stop or cost extra once the minutes are used up.
 - Azure doesn't record when something was last used. **Last used** is the last day it counted any requests, connections, pulls or the like, up to 90 days back. Some things, such as an App Service plan, have no such count.
-- **Worth a look**, under Azure, lists what had no use in 30 days, apps that get hardly more than the 288 requests a day Azure sends to keep them awake, alert rules left behind by something you deleted, and whatever Microsoft ends its support for.
-- When a check fails, the last good result stays, with its time. Something that never synced is **Unknown**, not $0. A total that leaves something out is **Partial**, and says what's missing.
+- **Worth a look**, under Azure, lists what had no use in 30 days, apps that get hardly more than the 288 requests a day Azure sends to keep them awake, alert rules left behind by something you deleted, and whatever Microsoft ends its support for. Those that can wait are folded: support that lasts for another year, and anything else that costs nothing.
+- When a check fails, the last good result stays, with its time. Something that never synced is **Unknown**, not $0. A total says what it leaves out.
 - Failed checks are retried, with longer and longer waits. A rejected sign-in or key waits for you, under **Needs attention**.
 - Prepaid credit counts as spent when it's used, not when you buy it.
 

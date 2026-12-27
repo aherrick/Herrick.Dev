@@ -1,7 +1,6 @@
 using System.Net;
-using Herrick.Dev.Data;
+using System.Security.Cryptography;
 using Herrick.Dev.Services;
-using Microsoft.EntityFrameworkCore;
 
 namespace Herrick.Dev.Tests;
 
@@ -23,13 +22,6 @@ public sealed class NewsTests : IAsyncDisposable
             news.AddRange(await NewsAfter(TimeSpan.FromDays(1)));
         }
         return news;
-    }
-
-    async Task Add(params ManualEntry[] entries)
-    {
-        await using var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync();
-        db.ManualEntries.AddRange(entries);
-        await db.SaveChangesAsync();
     }
 
     void Credits(decimal left) => app.Providers.Answer("/2/usage/credits", $$$"""{"data":{"total_balance":{{{left}}}}}""");
@@ -63,11 +55,49 @@ public sealed class NewsTests : IAsyncDisposable
     [Fact]
     public async Task WhatExpiresIsToldWhenItGetsCloseAndOnceItHas()
     {
-        await Add(new() { Name = "example.io", Date = new(2027, 1, 20) }, new() { Name = "example.io", Date = new(2027, 1, 22) },
-            new() { Name = "Membership", Date = new(2020, 12, 24), Amount = 99, Repeats = Repeats.Yearly });
+        app.Providers.Answer("/v1/apps?", """{"data":[]}""");
+        app.Providers.Answer("/v1/certificates", """{"data":[]}""");
+        app.Providers.Answer("/v1/profiles", """
+            {"data":[{"attributes":{"name":"Tides","expirationDate":"2027-01-20T12:00:00Z"}},{"attributes":{"name":"Tides","expirationDate":"2027-01-22T12:00:00Z"}}]}
+            """);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        await app.Connect("apple", new()
+        {
+            Settings = new() { ["IssuerId"] = "11111111-2222-3333-4444-555555555555", ["KeyId"] = "TESTKEY123" },
+            Secrets = new() { ["PrivateKey"] = key.ExportPkcs8PrivateKeyPem() }
+        });
         // Two with the same name are both worth telling.
-        Assert.Equal(["Membership is due in 7 days.", "example.io expires in 30 days.", "example.io expires in 30 days.", "example.io expired yesterday.",
-            "example.io expired yesterday."], await NewsOver(45));
+        Assert.Equal(["Tides expires in 30 days.", "Tides expires in 30 days.", "Tides expired yesterday.", "Tides expired yesterday."], await NewsOver(45));
+    }
+
+    [Fact]
+    public async Task WhatIsMutedStaysOutOfTheWayUntilItIsUnmuted()
+    {
+        await ConnectX();
+        Credits(4);
+        await NewsAfter(TimeSpan.FromHours(1));
+        var alert = Assert.Single((await app.Dashboard()).Alerts);
+        await app.Get<DashboardService>().Mute(alert, true);
+        // A second click changes nothing.
+        await app.Get<DashboardService>().Mute(alert, true);
+        var dashboard = await app.Dashboard();
+        Assert.Empty(dashboard.Alerts);
+        Assert.Equal("X has $4.00 left.", Assert.Single(dashboard.Muted).Title);
+
+        // It's about the balance, whatever that is. It isn't there while there's enough, and stays muted when it comes back.
+        Credits(25);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Muted);
+        await app.Restart();
+        Credits(3);
+        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
+        Assert.Equal("X has $3.00 left.", Assert.Single((await app.Dashboard()).Muted).Title);
+        await app.Start();
+        Assert.Contains("Nothing needs attention 1 muted ! X has $3.00 left. That's under your $5.00 warning.", await app.Read("/"));
+
+        await app.Get<DashboardService>().Mute(alert, false);
+        Assert.Empty((await app.Dashboard()).Muted);
+        Assert.Equal(["X has $3.00 left."], await NewsAfter(TimeSpan.Zero));
+        Assert.Contains("Needs attention ! X has $3.00 left.", await app.Read("/"));
     }
 
     [Fact]

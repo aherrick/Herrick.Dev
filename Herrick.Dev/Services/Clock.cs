@@ -44,5 +44,16 @@ public sealed class Clock(TimeProvider time)
         var days => $"{-days:N0} days ago"
     };
 
+    /// <summary>"about 6 months", for how long something lasts.</summary>
+    public static string Roughly(int days) => days switch
+    {
+        < 1 => "less than a day",
+        1 => "about a day",
+        < 14 => $"about {days} days",
+        < 60 => $"about {days / 7} weeks",
+        < 730 => $"about {days / 30} months",
+        _ => "over two years"
+    };
+
     DateTime Local(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).DateTime;
 }

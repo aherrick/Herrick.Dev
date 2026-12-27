@@ -6,7 +6,7 @@ namespace Herrick.Dev.Services;
 
 /// <summary>Reads what the pages show from the database.</summary>
 public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumerable<Provider> providers, ConnectionService connections,
-    Clock clock)
+    SyncService sync, Clock clock)
 {
     const int ReleasesShown = 50;
 
@@ -26,8 +26,19 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             [.. earlier, .. await db.Balances.AsNoTracking().Where(b => b.At >= start).ToListAsync()],
             await db.ReleaseChanges.AsNoTracking().Where(r => db.Connections.Any(c => c.Id == r.ConnectionId && c.DisconnectedAt == null))
                 .OrderByDescending(r => r.At).Take(ReleasesShown).ToListAsync(),
-            await db.ManualEntries.AsNoTracking().OrderBy(e => e.Name).ToListAsync(),
             connections.Alerts,
+            await db.MutedAlerts.Select(muted => muted.Key).ToHashSetAsync(),
             clock);
+    }
+
+    /// <summary>Keeps an alert out of the way, also when it comes back, until it's unmuted.</summary>
+    public async Task Mute(Alert alert, bool isMuted)
+    {
+        await using var db = await databases.CreateDbContextAsync();
+        // Saying it twice, as with a double click, changes nothing.
+        await (isMuted
+            ? db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO MutedAlerts VALUES ({alert.Key})")
+            : db.MutedAlerts.Where(muted => muted.Key == alert.Key).ExecuteDeleteAsync());
+        sync.NotifyChanged();
     }
 }

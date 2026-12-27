@@ -137,6 +137,20 @@ public sealed class WebsiteTests : IAsyncLifetime
             Assert.Single(dashboard.Alerts) is var alert ? (alert.Title, alert.Detail, alert.Url) : default);
     }
 
+    [Theory]
+    [InlineData("2027-01-15", null, false)]
+    [InlineData("2027-01-14", "example.com expires in 30 days.", false)]
+    [InlineData("2026-12-15", "example.com expires today.", false)]
+    [InlineData("2026-12-12", "example.com expired 3 days ago.", true)]
+    [InlineData("2026-12-01", null, false)]
+    public async Task WhatExpiresIsAnnouncedAMonthAhead(string date, string expected, bool isCritical)
+    {
+        app.Providers.Answer("domain/example.com", $$"""{"events":[{"eventAction":"expiration","eventDate":"{{date}}T12:00:00Z"}]}""");
+        await Connect($"{http}/home", "example.com");
+        var alert = (await app.Dashboard()).Alerts.SingleOrDefault();
+        Assert.Equal((expected, isCritical), (alert?.Title, alert?.IsCritical ?? false));
+    }
+
     [Fact]
     public async Task ARegistryMayNotSayWhoTheRegistrarIs()
     {
@@ -147,7 +161,7 @@ public sealed class WebsiteTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("example.io", "The .io registry doesn't publish expiry dates. Add example.io under Expenses instead.")]
+    [InlineData("example.io", "The .io registry doesn't publish expiry dates, so leave out example.io.")]
     [InlineData("typo.net", "The .net registry has no domain called typo.net.")]
     public async Task ADomainThatCannotBeLookedUpIsExplainedRightAway(string domain, string expected)
     {

@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
-using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
-using Microsoft.EntityFrameworkCore;
 
 namespace Herrick.Dev.Tests;
 
@@ -92,12 +90,7 @@ public sealed partial class ServerTests : IAsyncLifetime
     public async Task EveryPageOpensAndNoneGivesAwayAKey()
     {
         var id = await ConnectX();
-        await using (var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync())
-        {
-            db.ManualEntries.Add(new() { Name = "Membership", Amount = 99, Date = new(2027, 2, 1), Repeats = Repeats.Yearly });
-            await db.SaveChangesAsync();
-        }
-        string[] pages = ["/", "/connections", $"/connections/{id}", $"/connections/{id}/reconnect", "/expenses",
+        string[] pages = ["/", "/connections", $"/connections/{id}", $"/connections/{id}/reconnect",
             .. app.Get<IEnumerable<Provider>>().Where(provider => provider.Id != "x").Select(provider => $"/connections/add/{provider.Id}")];
         foreach (var page in pages)
         {

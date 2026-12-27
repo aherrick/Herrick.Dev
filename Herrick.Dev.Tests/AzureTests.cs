@@ -224,9 +224,25 @@ public sealed class AzureTests : IAsyncDisposable
         }));
         await Connect();
         var resources = (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources;
-        Assert.Equal(["shop: Support for .NET 8 ended Nov 10, 2026.|Support for Something ends Sep 30, 2028.|Use the latest API.",
-                "old: Left over. The Application Insights it watched, blog, was deleted."],
-            resources.Where(resource => resource.Concerns.Count > 0).Select(resource => $"{resource.Name}: {string.Join("|", resource.Concerns)}"));
+        Assert.Equal(["shop Now: Support for .NET 8 ended Nov 10, 2026.|Support for Something ends Sep 30, 2028.|Use the latest API.",
+                "old IfItCosts: Left over. The Application Insights it watched, blog, was deleted."],
+            resources.Where(resource => resource.Concerns.Count > 0).Select(resource => $"{resource.Name} {resource.Urgency}: {string.Join("|", resource.Concerns)}"));
+    }
+
+    [Theory]
+    [InlineData("2027-12-14", "Worth a look Name Why This month shop Support for .NET 8 ends Dec 14, 2027. – 1 resource")]
+    [InlineData("2027-12-15", "Worth a look 1 that costs nothing or can wait Name Why This month shop Support for .NET 8 ends Dec 15, 2027. – 1 resource")]
+    public async Task WhatStaysSupportedForAYearCanWait(string end, string expected)
+    {
+        app.Providers.Answer("sub-1/more", """{"value":[]}""");
+        app.Providers.Answer("CostManagement/query", """{"properties":{"nextLink":null,"columns":[],"rows":[]}}""");
+        app.Providers.Answer("Microsoft.Advisor/recommendations", $$$$"""
+            {"value":[{"properties":{"resourceMetadata":{"resourceId":"/subscriptions/sub-1/resourceGroups/web/providers/Microsoft.Web/sites/shop"},"shortDescription":{"problem":"Migrate"},
+              "extendedProperties":{"recommendationSubCategory":"ServiceUpgradeAndRetirement","retirementFeatureName":".NET 8","retirementDate":"{{{{end}}}}"}}}]}
+            """);
+        await Connect();
+        await app.Start();
+        Assert.Contains(expected, await app.Read("/"));
     }
 
     [Fact]
@@ -243,6 +259,9 @@ public sealed class AzureTests : IAsyncDisposable
     public async Task HomeShowsWhatIsThereAndWhatItCostsAndTheAccountsPageOnlySettings()
     {
         Used("Requests");
+        app.Providers.Answer("smartDetectorAlertRules", """
+            {"value":[{"id":"/subscriptions/sub-1/resourceGroups/data/providers/Microsoft.Sql/servers/main","properties":{"scope":["/subscriptions/sub-1/resourceGroups/web/providers/microsoft.insights/components/blog"]}}]}
+            """);
         AlsoCharged(("resourcegroups/web/providers/microsoft.web/sites/old", "20261130", 5), ("resourcegroups/web/providers/microsoft.web/sites/older", "20261130", 4));
         app.Providers.Answer("sub-1/more", """
             {"value":[{"id":"/subscriptions/sub-1/resourceGroups/Web/providers/Microsoft.Web/serverFarms/plan","name":"plan","type":"Microsoft.Web/serverFarms","location":"eastus"},
@@ -251,11 +270,12 @@ public sealed class AzureTests : IAsyncDisposable
         var id = await Connect();
         await app.Start();
         var home = await app.Read("/");
-        Assert.Contains("Worth a look", home);
-        Assert.Contains("shop No requests in three months. $3.75", home);
-        Assert.Contains("3 resources By resource group", home);
+        // What costs something comes first, and what doesn't is left for whoever wants to see it.
+        Assert.Contains("Worth a look Name Why This month shop No requests in three months. $3.75", home);
+        Assert.Contains("1 that costs nothing or can wait Name Why This month main Left over. The Application Insights it watched, blog, was deleted. –", home);
+        Assert.Contains("All 3 resources By resource group", home);
         Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", home);
-        // What only cost something last month is left for whoever wants to see it.
+        // So is what only cost something last month.
         Assert.Contains("Azure $4.50 $16.50 shop (Azure App Service) $3.75 $7.50 Support $0.75 – 2 more – $9.00", home);
 
         var account = await app.Read($"/connections/{id}");

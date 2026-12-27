@@ -18,9 +18,13 @@ public sealed class GitHubTests : IAsyncDisposable
     // When the jobs of every build ended.
     string[] ended = [];
 
+    // What the user has. GitHub only says so to a sign-in that may see billing.
+    string plan;
+
     public GitHubTests()
     {
-        app.Providers.Answer("api.github.com/user", """{"id":42,"login":"ada"}""");
+        app.Providers.Answer("api.github.com/user", (_, _) =>
+            FakeProviders.Json(JsonSerializer.Serialize(new { id = 42, login = "ada", plan = plan is null ? null : new { name = plan } })));
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
         app.Providers.Answer("/actions/workflows", (request, _) =>
         {
@@ -258,6 +262,24 @@ public sealed class GitHubTests : IAsyncDisposable
 
     static Snapshot Builds(Dashboard dashboard) => dashboard.Connections[0].Snapshots.Single(snapshot => snapshot.Source == "builds");
 
+    [Theory]
+    [InlineData("✓ repo-1 2 passed yesterday ✓ First 9:00 AM ✓ Second 8:00 AM", "SUCCESS", "SUCCESS")]
+    [InlineData("✕ repo-1 Second failed yesterday ✓ First 9:00 AM ✕ Second failed, 8:00 AM Run again", "SUCCESS", "FAILURE")]
+    [InlineData("✕ repo-1 2 failed yesterday", "FAILURE", "TIMED_OUT")]
+    [InlineData("✕ repo-1 Second failed yesterday … First running", null, "FAILURE")]
+    [InlineData("… repo-1 First running yesterday", null, "SUCCESS")]
+    [InlineData("– repo-1 First action required yesterday – First action required, 9:00 AM", "ACTION_REQUIRED", "SUCCESS")]
+    [InlineData("– repo-1 No builds yet yesterday", "never", "never")]
+    public async Task ARepositoryIsOneLineThatSaysWhatMattersMost(string expected, string first, string second)
+    {
+        workflows.Clear();
+        workflows.AddRange([("First", first), ("Second", second)]);
+        await Connect();
+        await app.Start();
+        // They're all the same user's, so the name goes without.
+        Assert.Contains($"GitHub Updated 10:00 AM Times are the last push {expected}", await app.Read("/"));
+    }
+
     [Fact]
     public async Task WhatGitHubChargesIsInTheTotalWithoutWhatAPlanIncludes()
     {
@@ -277,6 +299,73 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal(["Copilot Premium Request $4.40 $0.00", "site (Actions Linux) $3.00 $5.00"],
             line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));
         Assert.Equal("$5.00", Assert.Single(line.LastMonth).ToString());
+    }
+
+    // What builds in a private repository used, in minutes on Linux. December's is this month's.
+    void Used(int minutes, int month = 12) => app.Providers.Answer($"/settings/billing/usage?year=2026&month={month}", $$"""
+        {"usageItems":[{"date":"2026-{{month}}-02T00:00:00Z","product":"actions","sku":"Actions Linux","unitType":"Minutes","quantity":{{minutes}},"grossAmount":{{minutes * 0.006m}},"discountAmount":{{minutes * 0.006m}},"netAmount":0,"repositoryName":"app"}]}
+        """);
+
+    [Theory]
+    [InlineData("free", "1,200 of 2,000 Actions minutes used")]
+    [InlineData("pro", "1,200 of 3,000 Actions minutes used")]
+    // What another one includes isn't known.
+    [InlineData("enterprise", null)]
+    [InlineData(null, null)]
+    public async Task ThePlansMinutesAreCountedTheWayGitHubCountsThem(string name, string expected)
+    {
+        plan = name;
+        app.Providers.Answer("/user/repos?visibility=public", """[{"full_name":"ada/site"}]""");
+        app.Providers.Answer("/settings/billing/usage?year=2026&month=12", """
+            {"usageItems":[
+              {"date":"2026-12-02T00:00:00Z","product":"actions","sku":"Actions Linux","unitType":"Minutes","quantity":600,"grossAmount":3.6,"discountAmount":3.6,"netAmount":0,"repositoryName":"app"},
+              {"date":"2026-12-03T00:00:00Z","product":"actions","sku":"Actions Linux","unitType":"Minutes","quantity":100,"grossAmount":0.6,"discountAmount":0.6,"netAmount":0,"repositoryName":"api"},
+              {"date":"2026-12-03T00:00:00Z","product":"actions","sku":"Actions Windows","unitType":"Minutes","quantity":300,"grossAmount":3,"discountAmount":3,"netAmount":0,"repositoryName":"app"},
+              {"date":"2026-12-03T00:00:00Z","product":"actions","sku":"Actions Linux","unitType":"Minutes","quantity":900,"grossAmount":5.4,"discountAmount":5.4,"netAmount":0,"repositoryName":"site"},
+              {"date":"2026-12-03T00:00:00Z","product":"actions","sku":"Actions storage","unitType":"GigabyteHours","quantity":9000,"grossAmount":3.02,"discountAmount":3.02,"netAmount":0,"repositoryName":"app"}]}
+            """);
+        Used(1999, month: 11);
+        // The 300 on Windows cost as much as 500 on Linux, and those of a public repository are free.
+        Assert.Equal(expected, (await Connect()).Minutes is { } minutes ? $"{minutes.Used:N0} of {minutes.Included:N0} Actions minutes used" : null);
+        await app.Start();
+        Assert.Contains($"GitHub Updated 10:00 AM {(expected is null ? "" : $"{expected} ")}Times are the last push", await app.Read("/"));
+    }
+
+    [Theory]
+    [InlineData(1599, null, false)]
+    [InlineData(1600, "You've used 80% of your GitHub plan's Actions minutes.", false)]
+    [InlineData(1999, "You've used 99% of your GitHub plan's Actions minutes.", false)]
+    [InlineData(2000, "Your GitHub plan's Actions minutes are used up.", true)]
+    [InlineData(2300, "Your GitHub plan's Actions minutes are used up.", true)]
+    public async Task RunningOutOfMinutesNeedsAttention(int minutes, string expected, bool isCritical)
+    {
+        plan = "free";
+        Used(minutes);
+        var alert = (await Connect()).Alerts.SingleOrDefault();
+        Assert.Equal((expected, isCritical), (alert?.Title, alert?.IsCritical ?? false));
+        if (alert is not null)
+        {
+            Assert.EndsWith("in 17 days.", alert.Detail);
+            Assert.Equal(("Open billing", "https://github.com/settings/billing"), (alert.Action, alert.Url));
+        }
+    }
+
+    [Fact]
+    public async Task ANewMonthBringsNewMinutes()
+    {
+        plan = "free";
+        Used(1900);
+        Assert.Single((await Connect()).Alerts);
+        // Within the hour, as they can run out within a day.
+        Used(1960);
+        Assert.Equal(1960, (await app.SyncAfter(TimeSpan.FromHours(1))).Minutes.Used);
+        app.Time.Now += TimeSpan.FromDays(17);
+        var dashboard = await app.Dashboard();
+        Assert.Null(dashboard.Minutes);
+        Assert.Empty(dashboard.Alerts);
+        dashboard = await app.SyncAfter(TimeSpan.Zero);
+        Assert.Equal((0, 2000), (dashboard.Minutes.Used, dashboard.Minutes.Included));
+        Assert.Empty(dashboard.Alerts);
     }
 
     [Fact]

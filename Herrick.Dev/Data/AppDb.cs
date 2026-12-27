@@ -17,7 +17,7 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 
     public DbSet<ReleaseChange> ReleaseChanges => Set<ReleaseChange>();
 
-    public DbSet<ManualEntry> ManualEntries => Set<ManualEntry>();
+    public DbSet<MutedAlert> MutedAlerts => Set<MutedAlert>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -46,6 +46,7 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
         });
         model.Entity<DailyCost>().HasIndex(c => new { c.ConnectionId, c.Date });
         model.Entity<BalanceReading>().HasIndex(b => new { b.ConnectionId, b.At });
+        model.Entity<MutedAlert>().HasKey(muted => muted.Key);
     }
 
     // States are saved by name, so that adding one later can't change what's stored.

@@ -43,7 +43,9 @@ public sealed class AppleTests : IAsyncDisposable
     void Versions(params (string Number, string State)[] versions) => Versions(null, versions);
 
     // The day the newest version's rollout is on, if it has one.
-    void Versions(int? day, params (string Number, string State)[] versions) => app.Providers.Answer("/v1/apps/1/appStoreVersions", JsonSerializer.Serialize(new
+    void Versions(int? day, params (string Number, string State)[] versions) => VersionsOf(1, day, versions);
+
+    void VersionsOf(int id, int? day, params (string Number, string State)[] versions) => app.Providers.Answer($"/v1/apps/{id}/appStoreVersions", JsonSerializer.Serialize(new
     {
         data = versions.Select((version, index) => new
         {
@@ -138,6 +140,24 @@ public sealed class AppleTests : IAsyncDisposable
     {
         Versions();
         Assert.Equal((null, null, ReleaseState.None), await Release() is var release ? (release.Live, release.Next, release.State) : default);
+    }
+
+    [Fact]
+    public async Task WhatIsOnItsWayComesFirstAndDraftsLast()
+    {
+        app.Providers.Answer("/v1/apps?", """
+            {"data":[{"id":"1","attributes":{"name":"Tides - Surf Forecast"}},{"id":"2","attributes":{"name":"Atlas"}},
+                     {"id":"3","attributes":{"name":"Harbor"}},{"id":"4","attributes":{"name":"Reef"}}]}
+            """);
+        app.Providers.Answer("/v1/builds", """{"data":[]}""");
+        VersionsOf(1, null, ("1.0", "READY_FOR_DISTRIBUTION"), ("1.1", "IN_REVIEW"));
+        VersionsOf(2, null, ("0.1", "PREPARE_FOR_SUBMISSION"));
+        // Something can always be drafted for the next version.
+        VersionsOf(3, null, ("2.0", "READY_FOR_DISTRIBUTION"), ("2.1", "PREPARE_FOR_SUBMISSION"));
+        VersionsOf(4, null, ("1.0", "WAITING_FOR_REVIEW"));
+        await app.Connect("apple", Access());
+        await app.Start();
+        Assert.Contains("App Version Status Reef 1.0 … Waiting for review Tides 1.0 → 1.1 … In review Harbor 2.0 → 2.1 – Draft Atlas 0.1 – Draft", await app.Read("/"));
     }
 
     [Fact]

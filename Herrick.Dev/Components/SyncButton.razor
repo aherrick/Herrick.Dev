@@ -1,13 +1,26 @@
 @* Asks the providers now, whenever they were due. *@
 @inject SyncService Sync
 
-<button type="button" disabled="@isBusy" @onclick="Run">@(isBusy ? "Checking…" : Label)</button>
+@if (IsIcon)
+{
+    <button type="button" class="icon" title="@words" aria-label="@words" disabled="@isBusy" @onclick="Run">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.2 9.8A5.5 5.5 0 1 1 12 4.2l1.8 1.9M14 2.6v3.6h-3.6" /></svg>
+    </button>
+}
+else
+{
+    <button type="button" disabled="@isBusy" @onclick="Run">@words</button>
+}
 
 @code {
     [Parameter, EditorRequired] public Func<Connection, Source, bool> Wanted { get; set; }
     [Parameter] public string Label { get; set; } = "Refresh";
+    /// <summary>For where there are many of them.</summary>
+    [Parameter] public bool IsIcon { get; set; }
 
     bool isBusy;
+
+    string words => isBusy ? "Checking…" : Label;
 
     async Task Run()
     {

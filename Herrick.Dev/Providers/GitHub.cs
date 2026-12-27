@@ -16,6 +16,11 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     const int Shown = 15;
     const int PageSize = 100;
 
+    // What a plan includes is an amount of money, which GitHub words as minutes on Linux. Those on Windows and macOS cost
+    // more, so they use it up faster.
+    const decimal LinuxMinute = 0.006m;
+    static readonly Dictionary<string, int> Included = new() { ["free"] = 2000, ["pro"] = 3000 };
+
     // One request for a hundred workflows. GitHub's other API takes one for each. A build that's run again keeps the time it
     // was created, and GitHub also updates old ones long after they ran, so only the jobs tell when it was.
     const string LatestRuns = """
@@ -30,7 +35,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
 
     public override string Name => "GitHub";
 
-    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, and month-to-date charges";
+    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, month-to-date charges and how much of your plan's Actions minutes is used";
 
     public override Step[] Steps =>
     [
@@ -49,7 +54,8 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     public override Source[] Sources =>
     [
         new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to the repositories and their Actions", Builds),
-        new(Source.Spending, "spending", Section.Spending, TimeSpan.FromDays(1), "access to billing, which GitHub asks you for once", Spending)
+        // The minutes a plan includes can run out within a day.
+        new(Source.Spending, "spending", Section.Spending, TimeSpan.FromHours(1), "access to billing, which GitHub asks you for once", Spending)
     ];
 
     public override string ManageUrl => "https://github.com/settings/applications";
@@ -121,15 +127,18 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         };
     }
 
-    // The most recently pushed come first. It asks for the next page only once that's needed.
-    async IAsyncEnumerable<JsonNode> Repositories(Access access, [EnumeratorCancellation] CancellationToken ct)
+    // The most recently pushed come first.
+    IAsyncEnumerable<JsonNode> Repositories(Access access, CancellationToken ct) => List("sort=pushed", access, ct).Where(repo => !(bool)repo["archived"]);
+
+    // It asks for the next page only once that's needed.
+    async IAsyncEnumerable<JsonNode> List(string which, Access access, [EnumeratorCancellation] CancellationToken ct)
     {
         JsonArray batch;
         var page = 1;
         do
         {
-            batch = (await Get($"/user/repos?sort=pushed&per_page={PageSize}&page={page++}", access, ct)).AsArray();
-            foreach (var repo in batch.Where(repo => !(bool)repo["archived"]))
+            batch = (await Get($"/user/repos?{which}&per_page={PageSize}&page={page++}", access, ct)).AsArray();
+            foreach (var repo in batch)
             {
                 yield return repo;
             }
@@ -198,12 +207,13 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
         var costs = new List<Cost>();
+        JsonArray usage = [];
         try
         {
             foreach (var month in new[] { since, since.AddMonths(1) })
             {
-                var usage = await Get($"/users/{access.Settings["Login"]}/settings/billing/usage?year={month.Year}&month={month.Month}", access, ct);
-                costs.AddRange(usage["usageItems"].AsArray().Where(item => (decimal)item["netAmount"] != 0).Select(item => new Cost(
+                usage = (await Get($"/users/{access.Settings["Login"]}/settings/billing/usage?year={month.Year}&month={month.Month}", access, ct))["usageItems"].AsArray();
+                costs.AddRange(usage.Where(item => (decimal)item["netAmount"] != 0).Select(item => new Cost(
                     DateOnly.ParseExact(((string)item["date"])[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture),
                     Cost.For((string)item["repositoryName"], (string)item["sku"]), (decimal)item["netAmount"], "USD")));
             }
@@ -213,7 +223,22 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         {
             throw new ProviderException(Problem.Consent, "GitHub needs your OK to show what you pay.");
         }
-        return new() { Costs = costs, CostsSince = since };
+        return new() { Costs = costs, CostsSince = since, Minutes = await Minutes(usage, access, ct) };
+    }
+
+    // GitHub shows this on its billing page, but not here, so it's added up. Builds of public repositories are free.
+    async Task<BuildMinutes> Minutes(JsonArray usage, Access access, CancellationToken ct)
+    {
+        if (!Included.TryGetValue((string)(await Get("/user", access, ct))["plan"]?["name"] ?? "", out var included))
+        {
+            return null;
+        }
+        var free = await List("visibility=public&affiliation=owner", access, ct).Select(repo => Name((string)repo["full_name"])).ToHashSetAsync(cancellationToken: ct);
+        var used = usage.Where(item => (string)item["unitType"] == "Minutes" && !free.Contains(Name((string)item["repositoryName"])))
+            .Sum(item => (decimal)item["grossAmount"]);
+        return new((int)(used / LinuxMinute), included, "https://github.com/settings/billing");
+
+        static string Name(string repository) => repository?.Split('/')[^1];
     }
 
     Task<JsonNode> Get(string path, Access access, CancellationToken ct) => Send(HttpMethod.Get, path, access, ct);

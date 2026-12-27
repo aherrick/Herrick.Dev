@@ -49,19 +49,29 @@ nav a.active { color: var(--ink); font-weight: 600; }
 
 .card { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 12px; }
 .card > :last-child, .card fieldset > :last-child { margin-bottom: 0; }
+/* Both columns end at the same height, until something that's opened makes one much longer. */
+.columns { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+.columns:has(details[open]) { align-items: start; }
+.columns > div { display: flex; flex-direction: column; min-width: 0; }
+.columns > div > :last-child { flex: 1; }
 .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin: 12px 0; }
 .cards .card { margin: 0; text-decoration: none; }
 .cards .card:hover { border-color: var(--axis); }
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
 .head h1, .head h2, .head h3 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
-.head select { width: auto; }
+.head:has(> .freshness) { flex-wrap: nowrap; }
 .freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
 .banner { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--critical); }
 
 button, .button { display: inline-block; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 button:hover, .button:hover { background: var(--wash); }
 button:disabled { cursor: default; opacity: .6; }
+.icon { flex: none; padding: 6px; border: 0; color: var(--ink-2); background: none; line-height: 0; }
+.icon:hover { color: var(--ink); }
+.icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon:disabled svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
 .primary { color: #ffffff; background: var(--accent); border-color: transparent; }
 .primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000000); }
 .danger { border-color: var(--critical); }
@@ -96,8 +106,11 @@ form p { margin-top: 4px; }
 
 .alerts { list-style: none; padding: 0; }
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
+.alerts li > :last-child { flex: none; }
 
 .table-wrap { overflow-x: auto; margin-bottom: 12px; }
+table a, .repos a { text-decoration: none; }
+table a:hover, .repos a:hover { text-decoration: underline; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
 th:last-child, td:last-child { padding-right: 0; }
@@ -106,14 +119,14 @@ thead th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
 tbody th { font-weight: 500; }
 td.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
-.figures { width: auto; min-width: min(420px, 100%); }
+.figures { max-width: 560px; }
 .figures th:not(:first-child), .figures td:not(:first-child), .amount { text-align: right; padding-left: 24px; }
 /* What makes up the amount above it. */
 .part > td { padding-top: 0; color: var(--ink-2); }
 .part > td:first-child { padding-left: 16px; white-space: normal; overflow-wrap: anywhere; }
 .part.within > td:first-child { padding-left: 36px; }
 tr:has(+ .part) > * { border-bottom: 0; }
-.resources tbody th { min-width: 150px; white-space: normal; overflow-wrap: anywhere; }
+.columns tbody th, .resources tbody th { min-width: min(130px, 30vw); white-space: normal; overflow-wrap: anywhere; }
 .resources .within > :first-child { padding-left: 20px; }
 .link { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
 .link:hover { background: none; text-decoration-color: currentColor; }
@@ -122,17 +135,50 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .part .fold { color: inherit; font-weight: inherit; }
 .fold::before { content: "▸"; display: inline-block; width: 20px; }
 .fold[aria-expanded="true"]::before { content: "▾"; }
-.builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
-td:has(> .builds) { width: 100%; }
+.repos { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); }
+.repos details { margin: 0; border-top: 1px solid var(--grid); }
+.repos summary { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; padding: 8px 0; list-style: none; }
+.repos summary a { color: var(--ink); font-weight: 500; }
+.repos summary a.muted { color: var(--ink-2); font-weight: 400; }
+.repos summary > :last-child { display: flex; margin-left: auto; }
+.repos summary > :last-child > :last-child { width: 88px; text-align: right; }
+.builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); padding: 0 0 12px 26px; }
 .cap::first-letter, .cap > .state > :last-child::first-letter { text-transform: uppercase; }
 
-.tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 12px; }
-.tile .value { font-size: 28px; font-weight: 600; line-height: 1.3; }
+.value { margin-right: 8px; font-size: 28px; font-weight: 600; line-height: 1.3; }
+
+.balances { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 12px; }
+.balances .value { font-size: 18px; }
+
+/* The lines are drawn to fill it, and what's written around them stays the same size. */
+.chart { position: relative; height: 120px; margin: 20px 76px 36px 40px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart svg { position: absolute; width: 100%; height: 100%; overflow: visible; }
+.chart svg * { fill: none; stroke: var(--grid); vector-effect: non-scaling-stroke; }
+.chart polyline { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chart .last { stroke: color-mix(in srgb, var(--ink-2) 70%, var(--surface)); }
+.chart div > span { position: absolute; transform: translate(0, -50%); color: var(--ink-2); white-space: nowrap; }
+.chart .amount { right: 100%; padding-right: 8px; }
+.chart .day { top: calc(100% + 16px); transform: translate(-50%, -50%); }
+.chart .name { margin: 0 8px; }
+.chart .dot { width: 12px; height: 12px; border: 2px solid var(--surface); border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
+/* A strip for each day, half of the first and the last outside. */
+.chart ol { position: absolute; inset: 0 calc(-100% / 60); display: grid; grid-template-columns: repeat(31, 1fr); margin: 0; padding: 0; list-style: none; }
+.chart li { position: relative; margin: 0; }
+.chart li > span { position: absolute; top: 0; left: calc(50% + 8px); z-index: 1; display: grid; padding: 6px 10px; border: 1px solid var(--axis); border-radius: 8px; background: var(--surface); white-space: nowrap; opacity: 0; pointer-events: none; }
+.chart li:nth-child(n + 17) > span { left: auto; right: calc(50% + 8px); }
+.chart li:hover > span { opacity: 1; }
+.chart li:hover::before { content: ""; position: absolute; inset: 0 auto 0 50%; border-left: 1px solid var(--axis); }
 
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--ink-2); }
+details > select { width: auto; margin: 8px 0; }
+details > .alerts { margin-top: 8px; }
 
 #blazor-error-ui { display: none; position: fixed; inset: auto 0 0; padding: 12px 24px; background: var(--surface); border-top: 2px solid var(--critical); }
+
+@media (prefers-reduced-motion: reduce) {
+    .icon:disabled svg { animation: none; }
+}
 
 @media (max-width: 640px) {
     header, main { padding-left: 16px; padding-right: 16px; }

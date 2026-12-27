@@ -44,6 +44,7 @@ public sealed class BalanceTests : IAsyncDisposable
         // Nobody was watching before it was connected.
         Assert.Equal("X (before 10:00 AM)", Assert.Single(dashboard.Missing));
         Assert.Equal([41.5m, 43.5m, 18.5m, 20m], dashboard.Readings.Select(row => row.Item.Amount));
+        Assert.Equal((3.5m, 0), (dashboard.Trend.ThisMonth[^1].Amount, dashboard.Trend.LastMonth.Count));
 
         // January is known from its first day. All of December never will be.
         Credits(41);
@@ -57,7 +58,9 @@ public sealed class BalanceTests : IAsyncDisposable
         await app.SyncAfter(TimeSpan.FromDays(20));
         Credits(63);
         dashboard = await app.SyncAfter(TimeSpan.FromDays(10));
-        Assert.Equal(("$3.00", "$0.50"), (Assert.Single(dashboard.Total).ToString(), Assert.Single(Assert.Single(dashboard.Spending).LastMonth).ToString()));
+        Assert.Equal(("$3.00", "$0.50"), (Assert.Single(dashboard.Total).ToString(), Assert.Single(dashboard.LastMonth).ToString()));
+        // It went down on January 4.
+        Assert.Equal([0, 0.5m, 0.5m], new[] { 2, 3, 30 }.Select(index => dashboard.Trend.LastMonth[index].Amount));
     }
 
     [Fact]
@@ -65,17 +68,24 @@ public sealed class BalanceTests : IAsyncDisposable
     {
         await ConnectX();
         Credits(19.5m);
-        Assert.Equal(["$0.50 since 10:00 AM"], Spent(await app.SyncAfter(TimeSpan.FromHours(1))));
+        var dashboard = await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Equal(["$0.50 since 10:00 AM"], Spent(dashboard));
+        // One hour says nothing about the next weeks.
+        Assert.Null(DaysLeft(dashboard));
 
         // December 24. The $25 bought in between isn't spending.
         Credits(44.5m);
         await app.SyncAfter(TimeSpan.FromDays(8));
         Credits(43.5m);
-        Assert.Equal(["$1.00 in the last 7 days", "$1.50 since Dec 15"], Spent(await app.SyncAfter(TimeSpan.FromDays(1))));
+        dashboard = await app.SyncAfter(TimeSpan.FromDays(1));
+        Assert.Equal(["$1.00 in the last 7 days", "$1.50 since Dec 15"], Spent(dashboard));
+        Assert.Equal(304, DaysLeft(dashboard));
 
         // January 18 is 30 days from December 20, which leaves out the first 50 cents.
         Credits(43.25m);
-        Assert.Equal(["$0.25 in the last 7 days", "$1.25 in the last 30 days"], Spent(await app.SyncAfter(TimeSpan.FromDays(25))));
+        dashboard = await app.SyncAfter(TimeSpan.FromDays(25));
+        Assert.Equal(["$0.25 in the last 7 days", "$1.25 in the last 30 days"], Spent(dashboard));
+        Assert.Equal(1038, DaysLeft(dashboard));
     }
 
     [Fact]
@@ -90,6 +100,8 @@ public sealed class BalanceTests : IAsyncDisposable
         Assert.Equal(["$1.00 since Dec 15"], Spent(await app.SyncAfter(TimeSpan.FromDays(1))));
         Assert.Empty(Spent(await app.SyncAfter(TimeSpan.FromDays(30))));
     }
+
+    static int? DaysLeft(Dashboard dashboard) => Assert.Single(dashboard.Balances).DaysLeft;
 
     static List<string> Spent(Dashboard dashboard) =>
         [.. Assert.Single(dashboard.Balances).Spent.Select(spent => $"{spent.Amount} {spent.Period}")];
@@ -175,9 +187,13 @@ public sealed class BalanceTests : IAsyncDisposable
         var dashboard = await app.Dashboard();
         Assert.Equal(["$1.50 in the last 7 days", "$111.50 in the last 30 days"], Spent(dashboard));
         Assert.Equal("$11.50", Assert.Single(dashboard.Total).ToString());
+        Assert.Equal(13, DaysLeft(dashboard));
 
         app.Providers.Answer("/costs/export/json", "{}");
-        Assert.Equal(["$0.00 in the last 7 days", "$0.00 in the last 30 days"], Spent(await app.SyncAfter(TimeSpan.FromDays(60))));
+        dashboard = await app.SyncAfter(TimeSpan.FromDays(60));
+        Assert.Equal(["$0.00 in the last 7 days", "$0.00 in the last 30 days"], Spent(dashboard));
+        // It lasts for as long as nobody uses it.
+        Assert.Null(DaysLeft(dashboard));
     }
 
     [Fact]

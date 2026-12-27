@@ -16,10 +16,14 @@
                     @(feed.IsUnknown ? "Unknown" : $"last updated {Clock.When(feed.Snapshot.SucceededAt.Value)}")
                 </Badge>
             }
+            @foreach (var hint in Hints)
+            {
+                <span class="muted">@hint</span>
+            }
         </span>
         @if (feeds.Count > 0)
         {
-            <SyncButton Wanted="(connection, source) => source.Section == Section && (Account is null || Account.Id == connection.Id)" />
+            <SyncButton IsIcon Wanted="(connection, source) => Account is null ? source.Section == Section : connection.Id == Account.Id" />
         }
     </div>
     @ChildContent
@@ -31,6 +35,8 @@
     [Parameter, EditorRequired] public Section Section { get; set; }
     /// <summary>The account it's about, or null when it brings together what several have.</summary>
     [Parameter] public Connection Account { get; set; }
+    /// <summary>What else to say beside its title, in a few words each.</summary>
+    [Parameter] public string[] Hints { get; set; } = [];
     [Parameter] public RenderFragment ChildContent { get; set; }
 
     List<Feed> feeds = [];

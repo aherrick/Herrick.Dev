@@ -1,0 +1,90 @@
+@* One line for each repository: the state of its builds that matters most. It opens to show them all. *@
+@inject Clock Clock
+@inject Clones Clones
+
+<div class="repos">
+    @* GitHub can list one twice when it's pushed to at that moment. *@
+    @foreach (var (repo, feed) in Repos.DistinctBy(row => row.Item.Name))
+    {
+        <details @key="repo.Name">
+            <summary>
+                <Badge Kind="@(repo.Builds.Count == 0 ? "off" : Kind(Worst(repo)))"><Anchor Href="@repo.Url">@(isOneOwner ? repo.Name.Split('/')[^1] : repo.Name)</Anchor></Badge>
+                @if (clones.GetValueOrDefault(repo.Name) is { } clone)
+                {
+                    <a class="muted small" href="@clone">VS Code</a>
+                }
+                <span class="muted small">
+                    <span>@Summary(repo)</span>
+                    <span class="cap">@(repo.PushedAt is { } pushed ? Clock.Briefly(pushed) : "–")</span>
+                </span>
+            </summary>
+            <div class="builds">
+                @foreach (var build in repo.Builds)
+                {
+                    <Badge Kind="@Kind(build)"><Anchor Href="@build.Url">@build.Workflow</Anchor> <span class="muted">@Words(build)</span>&#32;
+                        @if (build.Result == BuildResult.Failed)
+                        {
+                            <RunAgainButton @key="build.Url" Build="new(build, feed)" Class="link muted small" />
+                        }
+                    </Badge>
+                }
+            </div>
+        </details>
+    }
+</div>
+
+@code {
+    static readonly BuildResult[] WorstFirst = [BuildResult.Failed, BuildResult.Unknown, BuildResult.Running, BuildResult.Other, BuildResult.Passed];
+
+    [Parameter, EditorRequired] public List<Row<Repo>> Repos { get; set; }
+
+    Dictionary<string, string> clones = [];
+    bool isOneOwner;
+
+    protected override void OnParametersSet()
+    {
+        clones = Clones.Links();
+        isOneOwner = Repos.DistinctBy(row => row.Item.Name.Split('/')[0]).Count() == 1;
+    }
+
+    static Build Worst(Repo repo) => repo.Builds.MinBy(build => Array.IndexOf(WorstFirst, build.Result));
+
+    // "Release failed" or "2 failed", and only how many passed when they all did.
+    static string Summary(Repo repo)
+    {
+        if (repo.Builds.Count == 0)
+        {
+            return "No builds yet";
+        }
+        var worst = Worst(repo);
+        var count = repo.Builds.Count(build => State(build) == State(worst));
+        return worst.Result == BuildResult.Unknown ? "Builds unknown"
+            : count == 1 && worst.Result != BuildResult.Passed ? $"{worst.Workflow} {State(worst)}"
+            : $"{count} {State(worst)}";
+    }
+
+    static string Kind(Build build) => build.Result switch
+    {
+        BuildResult.Passed => "good",
+        BuildResult.Failed => "critical",
+        BuildResult.Running => "busy",
+        BuildResult.Unknown => "warning",
+        _ => "off"
+    };
+
+    static string State(Build build) => build.Result switch
+    {
+        // GitHub's own word, such as "action_required".
+        BuildResult.Other => build.Conclusion.Replace('_', ' '),
+        _ => build.Result.ToString().ToLowerInvariant()
+    };
+
+    // One that passed only says when.
+    string Words(Build build) => build.Result switch
+    {
+        BuildResult.Unknown => "Unknown",
+        BuildResult.Running => "running",
+        BuildResult.Passed => Clock.Briefly(build.At.Value),
+        _ => $"{State(build)}, {Clock.Briefly(build.At.Value)}"
+    };
+}

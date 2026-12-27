@@ -48,6 +48,9 @@ public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Mis
     /// <summary>Null when that isn't known.</summary>
     public List<Money> LastMonth { get; init; }
 
+    /// <summary>What was spent when, over as much of both months as is known.</summary>
+    public List<(DateOnly Date, Money Amount)> Days { get; init; } = [];
+
     /// <summary>What a month can cost before it needs attention. Zero when there's no limit.</summary>
     public decimal Budget { get; init; }
 
@@ -55,18 +58,24 @@ public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Mis
     public List<Charge> Charges { get; init; } = [];
 }
 
+/// <summary>What was spent by the end of each day, from the first of the month.</summary>
+/// <param name="ThisMonth">Up to today.</param>
+/// <param name="LastMonth">Empty when it isn't known.</param>
+public sealed record Trend(List<Money> ThisMonth, List<Money> LastMonth);
+
 public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow)
 {
     /// <summary>What was spent lately, and over which period, such as "in the last 7 days".</summary>
     public List<(Money Amount, string Period)> Spent { get; init; } = [];
+
+    /// <summary>How long it lasts at that rate, or null when that can't be said.</summary>
+    public int? DaysLeft { get; init; }
 }
 
 /// <param name="Kind">What it is, such as "Domain".</param>
 /// <param name="Impact">What it means when the day comes.</param>
-/// <param name="Notice">How many days ahead it needs attention, or null when it never does.</param>
-/// <param name="Cost">What it costs, where the user said so.</param>
 /// <param name="Action">What's at the address, to put on a button.</param>
-public sealed record RenewalLine(string Name, string Kind, string Impact, DateOnly Date, int? Notice, Money Cost, string Action, string Url);
+public sealed record RenewalLine(string Name, string Kind, string Impact, DateOnly Date, string Action, string Url);
 
 /// <summary>What the pages show, worked out from what's saved. Nothing here contacts a provider.</summary>
 public sealed class Dashboard
@@ -74,6 +83,9 @@ public sealed class Dashboard
     const int Month = 30;
     const int Week = 7;
     const int ReadingsShown = 50;
+
+    // The percentage of a plan's minutes. GitHub itself sends an email at 90.
+    const int NearlyUsed = 80;
 
     readonly Clock clock;
     readonly List<Provider> providers;
@@ -84,25 +96,30 @@ public sealed class Dashboard
     /// <param name="balances">The same, and for each connection the last one before.</param>
     /// <param name="releases">The latest changes, the newest first.</param>
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
+    /// <param name="muted">The keys of those the user muted.</param>
     public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
-        List<ReleaseChange> releases, List<ManualEntry> entries, List<Alert> alerts, Clock clock)
+        List<ReleaseChange> releases, List<Alert> alerts, HashSet<string> muted, Clock clock)
     {
         this.clock = clock;
         this.providers = [.. providers];
         Releases = releases;
-        Entries = entries;
         Connections = known.FindAll(connection => connection.DisconnectedAt is null);
         Disconnected = known.FindAll(connection => connection.DisconnectedAt is not null);
         feeds = [.. Connections.SelectMany(FeedsOf)];
-        Apps = Rows(data => data.Apps);
+        // What's on its way comes first, and what was never released last.
+        Apps = [.. Rows(data => data.Apps).OrderBy(row => row.Item.IsDraft).ThenByDescending(row => row.Item.State is > ReleaseState.Testing and < ReleaseState.Live)];
         Sites = Rows(data => data.Sites);
         Repos = Rows(data => data.Repos);
+        // Last month's have started over since.
+        Minutes = feeds.Find(feed => feed.Snapshot?.Data?.Minutes is not null && MissingFrom(feed) is null)?.Snapshot.Data.Minutes;
         Renewals = FindRenewals();
         Balances = FindBalances(costs, balances);
         Readings = [.. Balances.SelectMany(line => ReadingsOf(line.Feed.Connection, balances).TakeLast(ReadingsShown)
             .Select(reading => new Row<BalanceReading>(reading, line.Feed))).OrderByDescending(row => row.Item.At)];
         Spending = FindSpending(costs, balances);
-        Alerts = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical)];
+        Trend = FindTrend();
+        var all = alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical).ToLookup(alert => muted.Contains(alert.Key));
+        (Alerts, Muted) = ([.. all[false]], [.. all[true]]);
     }
 
     public List<Connection> Connections { get; }
@@ -112,15 +129,16 @@ public sealed class Dashboard
     /// <summary>What there still is to connect. Each provider has one account.</summary>
     public List<Provider> Unconnected => providers.FindAll(provider => !Connections.Exists(connection => connection.Provider == provider.Id));
 
-    public List<ManualEntry> Entries { get; }
-
     /// <summary>There's nothing to show.</summary>
-    public bool IsEmpty => Connections.Count == 0 && Entries.Count == 0 && Alerts.Count == 0;
+    public bool IsEmpty => Connections.Count == 0 && Alerts.Count == 0 && Muted.Count == 0;
 
     /// <summary>Nothing was ever connected either.</summary>
     public bool IsNew => IsEmpty && Disconnected.Count == 0;
 
     public List<Alert> Alerts { get; }
+
+    /// <summary>What would be among them if the user hadn't muted it.</summary>
+    public List<Alert> Muted { get; }
 
     public List<Row<AppRelease>> Apps { get; }
 
@@ -131,7 +149,10 @@ public sealed class Dashboard
 
     public List<Row<Repo>> Repos { get; }
 
-    /// <summary>What expires or is due, soonest first.</summary>
+    /// <summary>Null when that isn't known.</summary>
+    public BuildMinutes Minutes { get; }
+
+    /// <summary>What expires, soonest first.</summary>
     public List<RenewalLine> Renewals { get; }
 
     public List<BalanceLine> Balances { get; }
@@ -143,16 +164,34 @@ public sealed class Dashboard
     public List<SpendingLine> Spending { get; }
 
     /// <summary>Null when none of this month's charges are known.</summary>
-    public List<Money> Total => Spending.TrueForAll(line => line.ThisMonth is null)
-        ? null
-        : Money.Total(Spending.SelectMany(line => line.ThisMonth ?? []));
+    public List<Money> Total => Sum(line => line.ThisMonth);
+
+    /// <summary>The same for last month, for the accounts that know it.</summary>
+    public List<Money> LastMonth => Sum(line => line.LastMonth);
 
     /// <summary>What the total leaves out. It's only complete when this is empty.</summary>
     public List<string> Missing => [.. Spending.Where(line => line.Missing is not null).Select(line => $"{line.Name} ({line.Missing})")];
 
-    /// <summary>What's due over the next month, for the renewals the user gave a price.</summary>
-    public List<Money> DueSoon => Money.Total(Renewals
-        .Where(line => line.Cost is not null && line.Date <= clock.Today.AddDays(Month)).Select(line => line.Cost));
+    /// <summary>Null when nothing was charged, or in several currencies, as those can't be compared.</summary>
+    public Trend Trend { get; }
+
+    /// <summary>What this month comes to if it goes on like it did until yesterday, or null when that can't be said.</summary>
+    public Money Pace
+    {
+        get
+        {
+            var days = clock.Today.Day - 1;
+            // The first days say little, and figures that stop before yesterday too little.
+            if (days < 3 || Trend is null || feeds.Exists(feed => feed.Source.Section == Section.Spending && !feed.IsUnknown
+                && clock.DayOf(feed.Snapshot.SucceededAt.Value) < clock.Today.AddDays(-1)))
+            {
+                return null;
+            }
+            var aDay = Trend.ThisMonth[^2].Amount / days;
+            var today = Math.Max(Trend.ThisMonth[^1].Amount, aDay * (days + 1));
+            return aDay > 0 ? Trend.ThisMonth[^1] with { Amount = today + aDay * (clock.MonthStart.AddMonths(1).DayNumber - clock.Today.DayNumber - 1) } : null;
+        }
+    }
 
     public Connection Find(int id) => Connections.Concat(Disconnected).FirstOrDefault(connection => connection.Id == id);
 
@@ -168,20 +207,22 @@ public sealed class Dashboard
             new Feed(connection, provider, source, connection.Snapshots.Find(snapshot => snapshot.Source == source.Id)));
     }
 
+    // Null when none of them knows it.
+    List<Money> Sum(Func<SpendingLine, List<Money>> month) =>
+        Spending.TrueForAll(line => month(line) is null) ? null : Money.Total(Spending.SelectMany(line => month(line) ?? []));
+
     List<Row<T>> Rows<T>(Func<SourceData, List<T>> list) => [.. feeds.Where(feed => !feed.IsUnknown)
         .SelectMany(feed => list(feed.Snapshot.Data).Select(item => new Row<T>(item, feed)))];
 
     List<RenewalLine> FindRenewals() =>
     [
-        .. Rows(data => data.Renewals).Select(row => Reported(row.Item))
-            // A payment that was made once is an expense from then on, not a renewal.
-            .Concat(Entries.Where(entry => entry.Repeats != Repeats.Never || entry.Amount is null || entry.Date >= clock.Today).Select(Added))
+        .. Rows(data => data.Renewals).Select(row => Describe(row.Item))
             // What lapsed long ago has been replaced, or isn't missed.
             .Where(line => line.Date >= clock.Today.AddDays(-Month))
             .OrderBy(line => line.Date)
     ];
 
-    RenewalLine Reported(Renewal renewal)
+    RenewalLine Describe(Renewal renewal)
     {
         var (kind, impact, action) = renewal.Kind switch
         {
@@ -189,37 +230,28 @@ public sealed class Dashboard
             RenewalKind.Profile => ("Provisioning profile", "Builds that use it can't be installed or submitted after that.", "Open profiles"),
             _ => ("Domain", $"Renew it with {renewal.Registrar ?? "your registrar"}, or its sites and email stop.", "Open registrar")
         };
-        return new(renewal.Name, kind, impact, clock.DayOf(renewal.Expires), Month, null, action, renewal.Url);
-    }
-
-    RenewalLine Added(ManualEntry entry)
-    {
-        var cost = entry.Amount is { } amount ? new Money(amount, entry.Currency) : null;
-        // What lapses for good gets a month's notice, like everything a provider reports. A yearly payment gets a week to
-        // cancel it, and a monthly one is no news.
-        int? notice = entry.Repeats switch
-        {
-            Repeats.Never => Month,
-            Repeats.Yearly => Week,
-            _ => null
-        };
-        return new(entry.Name, "Added by hand", cost is null ? "You added this one by hand." : $"It costs {cost}.",
-            entry.Next(clock.Today), notice, cost, entry.Url is null ? "See expenses" : "Open page", entry.Url ?? "/expenses");
+        return new(renewal.Name, kind, impact, clock.DayOf(renewal.Expires), action, renewal.Url);
     }
 
     List<BalanceLine> FindBalances(List<DailyCost> costs, List<BalanceReading> balances) =>
         [.. feeds.Where(feed => feed.Source.Id == Source.Balance).Select(feed =>
         {
             var amount = feed.Snapshot?.Data?.Balance;
+            var spent = amount is null ? [] : FindSpent(feed, costs, balances).ToList();
             return new BalanceLine(feed.Provider.Name, amount, feed, amount?.Amount < feed.Connection.LowBalance)
             {
                 // Both begin with the first reading while that's more recent.
-                Spent = amount is null ? [] : [.. FindSpent(feed, costs, balances).Distinct()]
+                Spent = [.. spent.Select(lately => (lately.Amount, lately.Period)).Distinct()],
+                // The longer one evens out more.
+                DaysLeft = amount?.Amount > 0 && spent.LastOrDefault(lately => lately.Days is not null) is { Amount.Amount: > 0 } known
+                    ? (int)Math.Min(amount.Amount / known.Amount.Amount * known.Days.Value, int.MaxValue)
+                    : null
             };
         })];
 
-    // What was spent in the last 7 and 30 days: the charges where the provider reports them, and otherwise what the balance fell by.
-    IEnumerable<(Money, string)> FindSpent(Feed balance, List<DailyCost> costs, List<BalanceReading> balances)
+    // What was spent in the last 7 and 30 days: the charges where the provider reports them, and otherwise what the balance
+    // fell by. Without a number of days, it's from less than that.
+    IEnumerable<(Money Amount, string Period, int? Days)> FindSpent(Feed balance, List<DailyCost> costs, List<BalanceReading> balances)
     {
         var (connection, readings) = (balance.Connection, ReadingsOf(balance.Connection, balances));
         var charges = feeds.Find(feed => feed.Connection == connection && feed.Source.Id == Source.Spending);
@@ -230,10 +262,12 @@ public sealed class Dashboard
             // Nothing is known about a period that began after the last update.
             if ((charges ?? balance).Snapshot?.SucceededAt is { } updated && clock.DayOf(updated) >= since)
             {
-                yield return charges is null
-                    ? (Fallen(readings, since), readings[0].At <= clock.StartOf(since) ? $"in the last {days} days" : $"since {clock.When(readings[0].At)}")
-                    : (new(costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= since).Sum(cost => cost.Amount),
-                        balance.Snapshot.Data.Balance.Currency), $"in the last {days} days");
+                var amount = charges is null
+                    ? Falls(readings).Where(fall => fall.Date >= since).Sum(fall => fall.Amount.Amount)
+                    : costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= since).Sum(cost => cost.Amount);
+                var isWhole = charges is not null || readings[0].At <= clock.StartOf(since);
+                yield return (balance.Snapshot.Data.Balance with { Amount = amount },
+                    isWhole ? $"in the last {days} days" : $"since {clock.When(readings[0].At)}", isWhole ? days : null);
             }
         }
     }
@@ -253,29 +287,7 @@ public sealed class Dashboard
                 lines.Add(Used(balance, balances) with { Budget = connection.Budget });
             }
         }
-
-        var added = Entries.Where(entry => entry.Amount is not null).Select(entry => new Charge(entry.Name, null,
-                new(entry.Amount.Value * entry.Charges(clock.MonthStart, clock.Today), entry.Currency),
-                new(entry.Amount.Value * entry.Charges(clock.LastMonthStart, clock.MonthStart.AddDays(-1)), entry.Currency)))
-            .Where(charge => charge.ThisMonth.Amount != 0 || charge.LastMonth.Amount != 0).ToList();
-        if (added.Count > 0)
-        {
-            lines.Add(Line("Added by hand", added, null, "/expenses"));
-        }
         return lines;
-    }
-
-    static SpendingLine Line(string name, IEnumerable<Charge> charges, string missing, string url)
-    {
-        List<Charge> all = [.. charges.OrderByDescending(charge => charge.ThisMonth.Amount).ThenByDescending(charge => charge.LastMonth.Amount)];
-        return new(name, Sum(all.Select(charge => charge.ThisMonth)), missing, url)
-        {
-            LastMonth = Sum(all.Select(charge => charge.LastMonth)),
-            Charges = all
-        };
-
-        // A month without charges has none, rather than some that come to zero.
-        static List<Money> Sum(IEnumerable<Money> amounts) => Money.Total(amounts.Where(money => money.Amount != 0));
     }
 
     // What the provider says it charged.
@@ -288,8 +300,8 @@ public sealed class Dashboard
         }
         var listing = feeds.Find(f => f.Connection == connection && f.Source.Section == Section.Resources)?.Snapshot;
         var listed = listing?.Data?.Resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Line(name, costs.Where(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.LastMonthStart)
-            .GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
+        var own = costs.FindAll(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.LastMonthStart);
+        List<Charge> charges = [.. own.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
             .Select(group => new Charge(group.Key.Item, group.Key.Resource,
                 new(group.Where(cost => cost.Date >= clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency),
                 new(group.Where(cost => cost.Date < clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency))
@@ -297,7 +309,16 @@ public sealed class Dashboard
                 // One made since the resources were listed isn't among them either. Azure's days are in UTC.
                 IsDeleted = group.Key.Resource is not null && listed?.Contains(group.Key.Resource) == false
                     && group.Min(cost => cost.Date) < DateOnly.FromDateTime(listing.SucceededAt.Value.UtcDateTime)
-            }), Since(feed), page);
+            }).OrderByDescending(charge => charge.ThisMonth.Amount).ThenByDescending(charge => charge.LastMonth.Amount)];
+        return new(name, Sum(charge => charge.ThisMonth), Since(feed), page)
+        {
+            LastMonth = Sum(charge => charge.LastMonth),
+            Days = [.. own.Select(cost => (cost.Date, new Money(cost.Amount, cost.Currency)))],
+            Charges = charges
+        };
+
+        // A month without charges has none, rather than some that come to zero.
+        List<Money> Sum(Func<Charge, Money> month) => Money.Total(charges.Select(month).Where(money => money.Amount != 0));
     }
 
     // What went out of a prepaid balance.
@@ -309,23 +330,46 @@ public sealed class Dashboard
             return new(name, null, reason, page);
         }
         var readings = ReadingsOf(feed.Connection, balances);
-        var isWholeMonth = readings[0].At <= clock.StartOf(clock.MonthStart);
-        var thisMonth = Fallen(readings, clock.MonthStart);
-        return new(name, [thisMonth], Since(feed) ?? (isWholeMonth ? null : $"before {clock.When(readings[0].At)}"), page)
+        var first = readings[0].At;
+        var since = first <= clock.StartOf(clock.LastMonthStart) ? clock.LastMonthStart : clock.MonthStart;
+        var falls = Falls(readings).Where(fall => fall.Date >= since).ToList();
+        return new(name, [Sum(fall => fall.Date >= clock.MonthStart)],
+            Since(feed) ?? (first <= clock.StartOf(clock.MonthStart) ? null : $"before {clock.When(first)}"), page)
         {
-            LastMonth = readings[0].At <= clock.StartOf(clock.LastMonthStart)
-                ? [thisMonth with { Amount = Fallen(readings, clock.LastMonthStart).Amount - thisMonth.Amount }]
-                : null
+            LastMonth = since == clock.LastMonthStart ? [Sum(fall => fall.Date < clock.MonthStart)] : null,
+            Days = falls
         };
+
+        Money Sum(Func<(DateOnly Date, Money Amount), bool> isIn) => new(falls.Where(isIn).Sum(fall => fall.Amount.Amount), readings[0].Currency);
     }
 
     static List<BalanceReading> ReadingsOf(Connection connection, List<BalanceReading> balances) =>
         [.. balances.Where(reading => reading.ConnectionId == connection.Id).OrderBy(reading => reading.At)];
 
-    // When a balance rises, credit was bought, and that isn't spending yet.
-    Money Fallen(List<BalanceReading> readings, DateOnly since) =>
-        new(readings.Zip(readings.Skip(1)).Where(pair => pair.Second.At >= clock.StartOf(since))
-            .Sum(pair => Math.Max(0, pair.First.Amount - pair.Second.Amount)), readings[0].Currency);
+    // What went out of a balance when. When it rises, credit was bought, and that isn't spending yet.
+    IEnumerable<(DateOnly Date, Money Amount)> Falls(List<BalanceReading> readings) => readings.Zip(readings.Skip(1), (before, after) =>
+        (clock.DayOf(after.At), new Money(Math.Max(0, before.Amount - after.Amount), after.Currency)));
+
+    Trend FindTrend()
+    {
+        var days = Spending.SelectMany(line => line.Days).Where(day => day.Amount.Amount != 0).ToList();
+        if (days.DistinctBy(day => day.Amount.Currency).Count() != 1)
+        {
+            return null;
+        }
+        // Azure's days are in UTC, so its next one can begin while it's still today here.
+        var byDay = days.ToLookup(day => day.Date > clock.Today ? clock.Today : day.Date, day => day.Amount.Amount);
+        var trend = new Trend(AddUp(clock.MonthStart, clock.Today), LastMonth is null ? [] : AddUp(clock.LastMonthStart, clock.MonthStart.AddDays(-1)));
+        // There can be nothing but a refund.
+        return trend.ThisMonth.Concat(trend.LastMonth).Any(money => money.Amount > 0) ? trend : null;
+
+        List<Money> AddUp(DateOnly first, DateOnly last)
+        {
+            var sum = days[0].Amount with { Amount = 0 };
+            return [.. Enumerable.Range(first.DayNumber, last.DayNumber - first.DayNumber + 1)
+                .Select(day => sum = sum with { Amount = sum.Amount + byDay[DateOnly.FromDayNumber(day)].Sum() })];
+        }
+    }
 
     static string PageOf(Connection connection) => $"/connections/{connection.Id}";
 
@@ -350,6 +394,7 @@ public sealed class Dashboard
         alerts.AddRange(Sites.SelectMany(SiteAlerts));
         alerts.AddRange(Apps.SelectMany(AppAlerts));
         alerts.AddRange(Repos.SelectMany(BuildAlerts));
+        alerts.AddRange(MinuteAlerts());
         alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
             $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
             "Add funds", line.Feed.Provider.TopUpUrl) { Key = $"{line.Name} balance" }));
@@ -465,16 +510,39 @@ public sealed class Dashboard
             Build = new(build, row.Feed)
         });
 
+    IEnumerable<Alert> MinuteAlerts()
+    {
+        if (Minutes is null)
+        {
+            yield break;
+        }
+        var percent = 100 * Minutes.Used / Minutes.Included;
+        var next = clock.Until(clock.MonthStart.AddMonths(1));
+        if (percent >= 100)
+        {
+            yield return new(true, "Your GitHub plan's Actions minutes are used up.",
+                $"Builds in private repositories stop or cost extra. You get new minutes {next}.", "Open billing", Minutes.Url);
+        }
+        else if (percent >= NearlyUsed)
+        {
+            yield return new(false, $"You've used {percent}% of your GitHub plan's Actions minutes.",
+                $"Once they're used up, builds in private repositories stop or cost extra. You get new ones {next}.", "Open billing", Minutes.Url)
+            {
+                Key = "GitHub Actions minutes"
+            };
+        }
+    }
+
     static IEnumerable<Alert> BudgetAlerts(SpendingLine line) =>
         (line.ThisMonth ?? []).Where(spent => line.Budget > 0 && spent.Amount > line.Budget).Select(spent => new Alert(false, $"{line.Name} has cost {spent} this month.",
             $"That's over your {spent with { Amount = line.Budget }} budget.", "Change budget", line.Url) { Key = $"{line.Name} budget" });
 
     IEnumerable<Alert> RenewalAlerts(RenewalLine line)
     {
-        if (line.Notice is { } days && line.Date >= clock.Today.AddDays(-Week) && line.Date <= clock.Today.AddDays(days))
+        if (line.Date >= clock.Today.AddDays(-Week) && line.Date <= clock.Today.AddDays(Month))
         {
             var isOver = line.Date < clock.Today;
-            var verb = line.Cost is not null ? "is due" : isOver ? "expired" : "expires";
+            var verb = isOver ? "expired" : "expires";
             yield return new(isOver, $"{line.Name} {verb} {clock.Until(line.Date)}.", line.Impact, line.Action, line.Url) { Key = $"{line.Name} {verb} {line.Date:O}" };
         }
     }

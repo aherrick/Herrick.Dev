@@ -15,7 +15,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225135803_CostResource";
+    public override string LastMigrationId => "20261227143557_Muted";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -122,34 +122,14 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.ToTable("DailyCosts");
             });
 
-        modelBuilder.Entity("Herrick.Dev.Data.ManualEntry", b =>
+        modelBuilder.Entity("Herrick.Dev.Data.MutedAlert", b =>
             {
-                b.Property<int>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("INTEGER");
-
-                b.Property<decimal?>("Amount")
+                b.Property<string>("Key")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("Currency")
-                    .HasColumnType("TEXT");
+                b.HasKey("Key");
 
-                b.Property<DateOnly>("Date")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Name")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Repeats")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Url")
-                    .HasColumnType("TEXT");
-
-                b.HasKey("Id");
-
-                b.ToTable("ManualEntries");
+                b.ToTable("MutedAlerts");
             });
 
         modelBuilder.Entity("Herrick.Dev.Data.ReleaseChange", b =>

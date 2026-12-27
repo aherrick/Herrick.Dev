@@ -121,7 +121,7 @@ public sealed class Websites(Api api, Network network) : Provider
     {
         var ending = domain[(domain.LastIndexOf('.') + 1)..].ToLowerInvariant();
         var registry = registries.FirstOrDefault(service => service[0].AsArray().Any(name => (string)name == ending))
-            ?? throw new ProviderException(Problem.Setup, $"The .{ending} registry doesn't publish expiry dates. Add {domain} under Expenses instead.");
+            ?? throw new ProviderException(Problem.Setup, $"The .{ending} registry doesn't publish expiry dates, so leave out {domain}.");
         JsonNode record;
         try
         {
@@ -132,7 +132,7 @@ public sealed class Websites(Api api, Network network) : Provider
             throw new ProviderException(Problem.Setup, $"The .{ending} registry has no domain called {domain}.");
         }
         var expiry = record["events"]?.AsArray().FirstOrDefault(item => (string)item["eventAction"] == "expiration")
-            ?? throw new ProviderException(Problem.Setup, $"The .{ending} registry doesn't say when {domain} expires. Add it under Expenses instead.");
+            ?? throw new ProviderException(Problem.Setup, $"The .{ending} registry doesn't say when {domain} expires, so leave it out.");
         var registrar = record["entities"]?.AsArray().FirstOrDefault(entity => entity["roles"]?.AsArray().Any(role => (string)role == "registrar") == true);
         // Some registries add the registrar's own site. All of them give its name, on one line of a contact card.
         var page = registrar?["links"]?.AsArray().FirstOrDefault(link => (string)link["rel"] == "about" && (string)link["type"] == "text/html");
