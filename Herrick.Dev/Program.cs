@@ -51,7 +51,8 @@ static class Program
             Shell.Open(options.Url);
         }
         Application.Run(ActivatorUtilities.CreateInstance<Tray>(app.Services));
-        app.StopAsync().GetAwaiter().GetResult();
+        // A page that's open connects again while the app closes, and could keep it for as long as this allows.
+        app.StopAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
         return 0;
     }
 
