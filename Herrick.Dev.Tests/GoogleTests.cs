@@ -299,6 +299,7 @@ public sealed class GoogleTests : IAsyncDisposable
         Assert.Equal("$1.25", Assert.Single(dashboard.Total).ToString());
         Assert.Empty(dashboard.Missing);
         Assert.Contains($"{Dataset}.gcp_billing_export_v1_*", query);
+        Assert.Contains("2026-08-01", query);
         Assert.Contains("\"maximumBytesBilled\":\"10000000000\"", query);
     }
 

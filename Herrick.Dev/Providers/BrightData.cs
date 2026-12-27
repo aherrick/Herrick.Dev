@@ -47,11 +47,11 @@ public sealed class BrightData(Api api, TimeProvider time) : Provider
         return new() { Balance = new((decimal)answer["balance"], "USD") };
     }
 
-    // From the start of last month, a day at a time. The last day it's given isn't included.
+    // The past months, a day at a time. The last day it's given isn't included.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
+        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-Cost.PastMonths);
         var days = await api.Post($"{Url}/costs/export/json", access.Secrets["ApiKey"], new
         {
             dimension = "products",

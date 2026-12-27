@@ -207,11 +207,11 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
         }
     }
 
-    // From the start of last month, as Azure revises charges for days after they first appear.
+    // The past months each time, as Azure revises charges for days after they first appear.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
+        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-Cost.PastMonths);
         var query = new
         {
             type = "ActualCost",
@@ -229,7 +229,8 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
         foreach (var subscription in await Tracked(access, ct))
         {
             var url = $"{Management}/subscriptions/{subscription.Id}/providers/Microsoft.CostManagement/query?api-version=2025-03-01";
-            while (url is not null)
+            // It's empty on the last of several pages, and null when there's only one.
+            while (!string.IsNullOrEmpty(url))
             {
                 var page = (await CostQuery(url, access, query, subscription.Name, ct))["properties"];
                 var columns = page["columns"].AsArray().Select(column => (string)column["name"]).ToList();

@@ -298,6 +298,22 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task EveryPageOfThePastMonthsCounts()
+    {
+        var asked = new List<string>();
+        app.Providers.Answer("CostManagement/query", (request, body) =>
+        {
+            asked.Add(body);
+            // Azure ends several pages with an empty address, and a single one with null.
+            return FakeProviders.Json(Costs.Replace("null", asked.Count == 1 ? $"\"{request.RequestUri}&$skiptoken=2\"" : "\"\""));
+        });
+        await Connect();
+        Assert.Equal("$9.00", Assert.Single((await app.Dashboard()).Total).ToString());
+        Assert.Equal(2, asked.Count);
+        Assert.All(asked, body => Assert.Contains("2026-08-01T00:00:00Z", body));
+    }
+
+    [Fact]
     public async Task AzureRevisingADayReplacesItInsteadOfAddingToIt()
     {
         await Connect();

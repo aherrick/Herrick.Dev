@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Herrick.Dev.Data;
 using Herrick.Dev.Services;
 
@@ -20,8 +21,13 @@ public sealed class SpendingTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
-    void Charge(params (string Date, decimal Amount)[] days) => app.Providers.Answer("/costs/export/json",
-        JsonSerializer.Serialize(days.ToDictionary(day => day.Date, day => new Dictionary<string, decimal> { ["Web Unlocker"] = day.Amount })));
+    // Bright Data only gives the days it's asked for.
+    void Charge(params (string Date, decimal Amount)[] days) => app.Providers.Answer("/costs/export/json", (_, body) =>
+    {
+        var (from, to) = ((string)JsonNode.Parse(body)["from"], (string)JsonNode.Parse(body)["to"]);
+        return FakeProviders.Json(JsonSerializer.Serialize(days.Where(day => string.CompareOrdinal(day.Date, from) >= 0 && string.CompareOrdinal(day.Date, to) < 0)
+            .ToDictionary(day => day.Date, day => new Dictionary<string, decimal> { ["Web Unlocker"] = day.Amount })));
+    });
 
     async Task<Dashboard> Connect()
     {
@@ -38,6 +44,20 @@ public sealed class SpendingTests : IAsyncDisposable
         var trend = (await Connect()).Trend;
         Assert.Equal([.. Enumerable.Repeat("$1.50", 13), "$3.50", "$3.50"], trend.ThisMonth.Select(money => $"{money}"));
         Assert.Equal(["$0.00", .. Enumerable.Repeat("$4.00", 28), "$10.00"], trend.LastMonth.Select(money => $"{money}"));
+    }
+
+    [Theory]
+    [InlineData("2026-08-01", "$0.00 Aug $5.00 Sep $0.00 Oct $0.00 Nov $0.00 Dec $2.00")]
+    [InlineData("2026-10-31", "$0.00 Oct $5.00 Nov $0.00 Dec $2.00")]
+    // The lines already show these two, and July was too long ago.
+    [InlineData("2026-11-01", "$5.00")]
+    [InlineData("2026-07-31", "$0.00")]
+    public async Task ThePastMonthsAreThereFromTheFirstWithCharges(string first, string expected)
+    {
+        Charge((first, 5), ("2026-12-14", 2));
+        await Connect();
+        await app.Start();
+        Assert.Contains($"November 30: {expected} Bright Data balance", await app.Read("/"));
     }
 
     [Theory]

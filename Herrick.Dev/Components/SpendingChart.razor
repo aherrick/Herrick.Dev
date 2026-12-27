@@ -1,4 +1,4 @@
-@* What was spent by the end of each day, this month against the last. Point at a day to see its amounts. *@
+@* What was spent by the end of each day, this month against the last, and what each of the past months came to. Point at a day to see its amounts. *@
 @using System.Globalization
 @inject Clock Clock
 
@@ -49,6 +49,20 @@
         }
     </ol>
 </figure>
+@* The lines already show two. *@
+@if (Trend.Months.Count > 2)
+{
+    <ol class="months" aria-label="Spending by month">
+        @foreach (var (start, total) in Trend.Months)
+        {
+            <li>
+                <span>@($"{start:MMM}")</span>
+                <span class="column" style="height: @Height(total)px"></span>
+                <span>@total</span>
+            </li>
+        }
+    </ol>
+}
 
 @code {
     static readonly decimal[] Sizes = [1, 2, 2.5m, 5, 10];
@@ -75,6 +89,9 @@
     static string X(int day) => Number((day - 1) / 0.3m);
 
     string Y(Money money) => Number(100 - 100 * Math.Max(0, money.Amount) / steps[^1].Amount);
+
+    // In pixels, 64 for the most expensive month.
+    string Height(Money month) => Number(64 * Math.Max(0, month.Amount) / Trend.Months.Max(other => other.Total.Amount));
 
     static string Number(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 

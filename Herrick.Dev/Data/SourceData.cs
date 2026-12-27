@@ -155,6 +155,9 @@ public sealed record Renewal(string Name, RenewalKind Kind, DateTimeOffset Expir
 /// <param name="Resource">The ID of what it's for, or null when that isn't a <see cref="Data.Resource"/>.</param>
 public sealed record Cost(DateOnly Date, string Item, decimal Amount, string Currency, string Resource = null)
 {
+    /// <summary>How many months before this one the dashboard shows.</summary>
+    public const int PastMonths = 4;
+
     /// <summary>"shop (Azure App Service)", from a path that ends in shop. What isn't for anything in particular has no path.</summary>
     public static string For(string path, string service) =>
         string.IsNullOrEmpty(path) ? service : $"{path.Split('/')[^1]} ({service})";

@@ -177,12 +177,12 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
         _ => ReleaseState.Draft
     };
 
-    // From the start of last month, as Google revises charges too. Days are in Pacific time, as they are in its console.
+    // The past months each time, as Google revises charges too. Days are in Pacific time, as they are in its console.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
     {
         var dataset = access.Settings["BillingDataset"];
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
+        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-Cost.PastMonths);
         JsonNode answer;
         try
         {

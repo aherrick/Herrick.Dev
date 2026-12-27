@@ -293,8 +293,12 @@ public sealed class GitHubTests : IAsyncDisposable
         app.Providers.Answer("/users/ada/settings/billing/usage?year=2026&month=11", """
             {"usageItems":[{"date":"2026-11-30T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":5,"discountAmount":0,"netAmount":5,"repositoryName":"ada/site"}]}
             """);
+        app.Providers.Answer("/users/ada/settings/billing/usage?year=2026&month=8", """
+            {"usageItems":[{"date":"2026-08-03T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":2.5,"discountAmount":0,"netAmount":2.5,"repositoryName":"ada/site"}]}
+            """);
         var dashboard = await Connect();
         Assert.Equal("$7.40", Assert.Single(dashboard.Total).ToString());
+        Assert.Equal(["Aug $2.50", "Sep $0.00", "Oct $0.00", "Nov $5.00", "Dec $7.40"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
         var line = Assert.Single(dashboard.Spending);
         Assert.Equal(["Copilot Premium Request $4.40 $0.00", "site (Actions Linux) $3.00 $5.00"],
             line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));

@@ -201,29 +201,35 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     public override async Task RunAgain(Build build, Access access, CancellationToken ct) =>
         await Send(HttpMethod.Post, $"/repos{new Uri(build.Url).AbsolutePath}/rerun-failed-jobs", access, ct);
 
-    // From the start of last month, as GitHub adds to a day after it's over. What a plan includes is already taken off.
+    // The past months each time, as GitHub adds to a day after it's over. What a plan includes is already taken off.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        var since = new DateOnly(today.Year, today.Month, 1).AddMonths(-1);
-        var costs = new List<Cost>();
-        JsonArray usage = [];
+        var month = new DateOnly(today.Year, today.Month, 1);
+        var usage = await Usage(month, access, ct);
+        // It gives one month at a time.
+        var past = await Task.WhenAll(Enumerable.Range(1, Cost.PastMonths).Select(back => Usage(month.AddMonths(-back), access, ct)));
+        return new()
+        {
+            Costs = [.. past.Append(usage).SelectMany(items => items).Where(item => (decimal)item["netAmount"] != 0).Select(item => new Cost(
+                DateOnly.ParseExact(((string)item["date"])[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Cost.For((string)item["repositoryName"], (string)item["sku"]), (decimal)item["netAmount"], "USD"))],
+            CostsSince = month.AddMonths(-Cost.PastMonths),
+            Minutes = await Minutes(usage, access, ct)
+        };
+    }
+
+    async Task<JsonArray> Usage(DateOnly month, Access access, CancellationToken ct)
+    {
         try
         {
-            foreach (var month in new[] { since, since.AddMonths(1) })
-            {
-                usage = (await Get($"/users/{access.Settings["Login"]}/settings/billing/usage?year={month.Year}&month={month.Month}", access, ct))["usageItems"].AsArray();
-                costs.AddRange(usage.Where(item => (decimal)item["netAmount"] != 0).Select(item => new Cost(
-                    DateOnly.ParseExact(((string)item["date"])[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    Cost.For((string)item["repositoryName"], (string)item["sku"]), (decimal)item["netAmount"], "USD")));
-            }
+            return (await Get($"/users/{access.Settings["Login"]}/settings/billing/usage?year={month.Year}&month={month.Month}", access, ct))["usageItems"].AsArray();
         }
         // It hides what a sign-in may not see.
         catch (ProviderException e) when (e.Status == HttpStatusCode.NotFound)
         {
             throw new ProviderException(Problem.Consent, "GitHub needs your OK to show what you pay.");
         }
-        return new() { Costs = costs, CostsSince = since, Minutes = await Minutes(usage, access, ct) };
     }
 
     // GitHub shows this on its billing page, but not here, so it's added up. Builds of public repositories are free.

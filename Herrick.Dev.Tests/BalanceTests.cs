@@ -61,6 +61,8 @@ public sealed class BalanceTests : IAsyncDisposable
         Assert.Equal(("$3.00", "$0.50"), (Assert.Single(dashboard.Total).ToString(), Assert.Single(dashboard.LastMonth).ToString()));
         // It went down on January 4.
         Assert.Equal([0, 0.5m, 0.5m], new[] { 2, 3, 30 }.Select(index => dashboard.Trend.LastMonth[index].Amount));
+        // December isn't there, as only its second half is known.
+        Assert.Equal(["Jan $0.50", "Feb $3.00"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
     }
 
     [Fact]

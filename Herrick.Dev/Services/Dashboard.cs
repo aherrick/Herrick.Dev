@@ -48,7 +48,7 @@ public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Mis
     /// <summary>Null when that isn't known.</summary>
     public List<Money> LastMonth { get; init; }
 
-    /// <summary>What was spent when, over as much of both months as is known.</summary>
+    /// <summary>What was spent when, in this month and in each one before that's known from its first day.</summary>
     public List<(DateOnly Date, Money Amount)> Days { get; init; } = [];
 
     /// <summary>What a month can cost before it needs attention. Zero when there's no limit.</summary>
@@ -61,7 +61,8 @@ public sealed record SpendingLine(string Name, List<Money> ThisMonth, string Mis
 /// <summary>What was spent by the end of each day, from the first of the month.</summary>
 /// <param name="ThisMonth">Up to today.</param>
 /// <param name="LastMonth">Empty when it isn't known.</param>
-public sealed record Trend(List<Money> ThisMonth, List<Money> LastMonth);
+/// <param name="Months">What each month came to, from the first one with charges up to this one.</param>
+public sealed record Trend(List<Money> ThisMonth, List<Money> LastMonth, List<(DateOnly Start, Money Total)> Months);
 
 public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow)
 {
@@ -92,7 +93,7 @@ public sealed class Dashboard
     readonly List<Feed> feeds;
 
     /// <param name="known">Every connection with its snapshots, disconnected ones included.</param>
-    /// <param name="costs">The last 30 days', this month's and last month's.</param>
+    /// <param name="costs">This month's and the past months'.</param>
     /// <param name="balances">The same, and for each connection the last one before.</param>
     /// <param name="releases">The latest changes, the newest first.</param>
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
@@ -301,8 +302,8 @@ public sealed class Dashboard
         }
         var listing = feeds.Find(f => f.Connection == connection && f.Source.Section == Section.Resources)?.Snapshot;
         var listed = listing?.Data?.Resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var own = costs.FindAll(cost => cost.ConnectionId == connection.Id && cost.Date >= clock.LastMonthStart);
-        List<Charge> charges = [.. own.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
+        var own = costs.FindAll(cost => cost.ConnectionId == connection.Id);
+        List<Charge> charges = [.. own.Where(cost => cost.Date >= clock.LastMonthStart).GroupBy(cost => (cost.Item, cost.Resource, cost.Currency))
             .Select(group => new Charge(group.Key.Item, group.Key.Resource,
                 new(group.Where(cost => cost.Date >= clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency),
                 new(group.Where(cost => cost.Date < clock.MonthStart).Sum(cost => cost.Amount), group.Key.Currency))
@@ -332,12 +333,12 @@ public sealed class Dashboard
         }
         var readings = ReadingsOf(feed.Connection, balances);
         var first = readings[0].At;
-        var since = first <= clock.StartOf(clock.LastMonthStart) ? clock.LastMonthStart : clock.MonthStart;
+        var since = PastMonths.FirstOrDefault(month => first <= clock.StartOf(month), clock.MonthStart);
         var falls = Falls(readings).Where(fall => fall.Date >= since).ToList();
         return new(name, [Sum(fall => fall.Date >= clock.MonthStart)],
             Since(feed) ?? (first <= clock.StartOf(clock.MonthStart) ? null : $"before {clock.When(first)}"), page)
         {
-            LastMonth = since == clock.LastMonthStart ? [Sum(fall => fall.Date < clock.MonthStart)] : null,
+            LastMonth = since <= clock.LastMonthStart ? [Sum(fall => fall.Date >= clock.LastMonthStart && fall.Date < clock.MonthStart)] : null,
             Days = falls
         };
 
@@ -360,7 +361,9 @@ public sealed class Dashboard
         }
         // Azure's days are in UTC, so its next one can begin while it's still today here.
         var byDay = days.ToLookup(day => day.Date > clock.Today ? clock.Today : day.Date, day => day.Amount.Amount);
-        var trend = new Trend(AddUp(clock.MonthStart, clock.Today), LastMonth is null ? [] : AddUp(clock.LastMonthStart, clock.MonthStart.AddDays(-1)));
+        var trend = new Trend(AddUp(clock.MonthStart, clock.Today), LastMonth is null ? [] : AddUp(clock.LastMonthStart, clock.MonthStart.AddDays(-1)),
+            [.. PastMonths.Append(clock.MonthStart).Select(month => (Start: month, Total: AddUp(month, month.AddMonths(1).AddDays(-1))[^1]))
+                .SkipWhile(month => month.Total.Amount <= 0)]);
         // There can be nothing but a refund.
         return trend.ThisMonth.Concat(trend.LastMonth).Any(money => money.Amount > 0) ? trend : null;
 
@@ -371,6 +374,9 @@ public sealed class Dashboard
                 .Select(day => sum = sum with { Amount = sum.Amount + byDay[DateOnly.FromDayNumber(day)].Sum() })];
         }
     }
+
+    // The first day of each, the oldest first.
+    IEnumerable<DateOnly> PastMonths => Enumerable.Range(0, Cost.PastMonths).Select(clock.HistoryStart.AddMonths);
 
     static string PageOf(Connection connection) => $"/connections/{connection.Id}";
 

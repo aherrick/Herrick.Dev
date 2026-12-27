@@ -1,3 +1,5 @@
+using Herrick.Dev.Data;
+
 namespace Herrick.Dev.Services;
 
 /// <summary>Days in this PC's time zone, and times worded the way people say them.</summary>
@@ -8,6 +10,9 @@ public sealed class Clock(TimeProvider time)
     public DateOnly MonthStart => Today.AddDays(1 - Today.Day);
 
     public DateOnly LastMonthStart => MonthStart.AddMonths(-1);
+
+    /// <summary>The first day the dashboard shows charges for.</summary>
+    public DateOnly HistoryStart => MonthStart.AddMonths(-Cost.PastMonths);
 
     public DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(Local(at));
 
