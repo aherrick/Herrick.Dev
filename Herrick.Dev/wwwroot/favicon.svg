@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1CC298"/><stop offset="1" stop-color="#07594A"/></linearGradient></defs><circle cx="128" cy="128" r="126" fill="url(#g)"/><path d="M59.8 179.4A80 80 0 1 1 196.2 179.4" fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round"/><path d="M128 142L156 110" stroke="#FFFFFF" stroke-width="24" stroke-linecap="round"/><circle cx="128" cy="142" r="21" fill="#FFFFFF"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 200 200">
+  <title>Herrick.Dev</title>
+  <defs>
+    <linearGradient id="hdev-blue" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#2cbbff"/>
+      <stop offset="1" stop-color="#0073f5"/>
+    </linearGradient>
+    <linearGradient id="hdev-mint" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#74ffbd"/>
+      <stop offset="1" stop-color="#42f6ac"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#hdev-blue)" d="M20 40A20 20 0 0 1 40 20H59A14 14 0 0 1 73 34V72Q73 81 82 81H118Q127 81 127 72V34A14 14 0 0 1 141 20H160A20 20 0 0 1 180 40V160A20 20 0 0 1 160 180H141A14 14 0 0 1 127 166V128Q127 119 118 119H82Q73 119 73 128V166A14 14 0 0 1 59 180H40A20 20 0 0 1 20 160Z"/>
+  <path fill="none" stroke="url(#hdev-mint)" stroke-linecap="round" stroke-linejoin="round" stroke-width="18" d="M66 74L35.5 100L66 126M134 74L164.5 100L134 126"/>
+</svg>
