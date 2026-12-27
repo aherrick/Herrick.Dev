@@ -97,13 +97,12 @@ form p { margin-top: 4px; }
 .alerts { list-style: none; padding: 0; }
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
 
-/* Cuts a long list off halfway through a row, so that it's clear there's more. */
-.table-wrap { overflow: auto; max-height: 640px; margin-bottom: 12px; }
+.table-wrap { overflow-x: auto; margin-bottom: 12px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
 th:last-child, td:last-child { padding-right: 0; }
 tbody tr:last-child > * { border-bottom: 0; }
-thead th { position: sticky; top: 0; z-index: 1; color: var(--ink-2); background: var(--surface); font-size: 12px; font-weight: 600; }
+thead th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
 tbody th { font-weight: 500; }
 td.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
