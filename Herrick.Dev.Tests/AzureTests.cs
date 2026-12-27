@@ -119,9 +119,9 @@ public sealed class AzureTests : IAsyncDisposable
         static IEnumerable<string> Deleted(Dashboard dashboard) => Assert.Single(dashboard.Spending).Charges.Where(charge => charge.IsDeleted).Select(charge => charge.Item);
         await Connect();
         // The new one was made on the day the resources were listed, so it may have come after that. A reservation isn't listed with them.
-        Assert.Equal(["gone (Azure App Service)", "old (Azure App Service)"], Deleted(await app.Dashboard()));
+        Assert.Equal(["old (Azure App Service)", "gone (Azure App Service)"], Deleted(await app.Dashboard()));
         // The next list doesn't have it either.
-        Assert.Equal(["gone (Azure App Service)", "new (Azure App Service)", "old (Azure App Service)"], Deleted(await app.SyncAfter(TimeSpan.FromDays(1))));
+        Assert.Equal(["old (Azure App Service)", "gone (Azure App Service)", "new (Azure App Service)"], Deleted(await app.SyncAfter(TimeSpan.FromDays(1))));
     }
 
     [Fact]
@@ -275,8 +275,9 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.Contains("1 that costs nothing or can wait Name Why This month main Left over. The Application Insights it watched, blog, was deleted. –", home);
         Assert.Contains("All 3 resources By resource group", home);
         Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", home);
-        // So is what only cost something last month.
-        Assert.Contains("Azure $4.50 $16.50 shop (Azure App Service) $3.75 $7.50 Support $0.75 – 2 more – $9.00", home);
+        // What's gone still has its charges.
+        Assert.Contains("Azure – – – $16.50 $4.50 shop (Azure App Service) – – – $7.50 $3.75 old (Azure App Service) Deleted – – – $5.00 – older (Azure App Service) Deleted – – – $4.00 – Support – – – – $0.75",
+            home);
 
         var account = await app.Read($"/connections/{id}");
         Assert.Contains("Sync status", account);

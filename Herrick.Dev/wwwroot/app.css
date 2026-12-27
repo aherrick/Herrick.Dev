@@ -130,6 +130,10 @@ td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-al
 tr:has(+ .part) > * { border-bottom: 0; }
 .columns tbody th, .resources tbody th { min-width: min(130px, 30vw); white-space: normal; overflow-wrap: anywhere; }
 .resources .within > :first-child { padding-left: 20px; }
+/* So that all months fit beside the names, also in half a window. */
+.by-month th, .by-month td { padding-right: 0; }
+.by-month th:not(:first-child), .by-month td:not(:first-child) { padding-left: 12px; }
+.by-month tbody th { min-width: 100px; }
 .link { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
 .link:hover { background: none; text-decoration-color: currentColor; }
 .fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }

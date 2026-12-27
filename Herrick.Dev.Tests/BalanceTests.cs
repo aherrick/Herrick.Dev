@@ -199,12 +199,17 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ChargesFromLastMonthAloneAreLeftForWhoeverWantsToSeeThem()
+    public async Task EachServiceHasWhatItCostInEachMonth()
     {
-        app.Providers.Answer("/costs/export/json", """{"2026-11-01":{"Web Unlocker":9},"2026-11-30":{"SERP API":1}}""");
+        app.Providers.Answer("/costs/export/json", """
+            {"2026-08-01":{"SERP API":2},"2026-08-31":{"SERP API":1},"2026-09-01":{"SERP API":30,"Web Unlocker":4},"2026-11-30":{"Web Unlocker":9},"2026-12-15":{"Web Unlocker":1.5}}
+            """);
         await ConnectBrightData();
+        await ConnectX();
         await app.Start();
-        Assert.Contains("Charges This month Last month Bright Data None yet $10.00 2 charges – $10.00", await app.Read("/"));
+        // What cost the most comes first, however long ago. Nobody knows what X did before it was connected.
+        Assert.Contains("Charges Aug Sep Oct Nov Dec Bright Data $3.00 $34.00 – $9.00 $1.50 SERP API $3.00 $30.00 – – – Web Unlocker – $4.00 – $9.00 $1.50 X ? ? ? ? $0.00",
+            await app.Read("/"));
     }
 
     [Fact]
@@ -233,5 +238,7 @@ public sealed class BalanceTests : IAsyncDisposable
         var dashboard = await app.Dashboard();
         Assert.Equal("$0.00", Assert.Single(dashboard.Total).ToString());
         Assert.Contains("Bright Data (never synced)", dashboard.Missing);
+        await app.Start();
+        Assert.Contains("Charges Aug Sep Oct Nov Dec Bright Data Unknown X ? ? ? ? $0.00", await app.Read("/"));
     }
 }

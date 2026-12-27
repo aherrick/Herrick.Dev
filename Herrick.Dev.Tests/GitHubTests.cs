@@ -300,9 +300,31 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal("$7.40", Assert.Single(dashboard.Total).ToString());
         Assert.Equal(["Aug $2.50", "Sep $0.00", "Oct $0.00", "Nov $5.00", "Dec $7.40"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
         var line = Assert.Single(dashboard.Spending);
-        Assert.Equal(["Copilot Premium Request $4.40 $0.00", "site (Actions Linux) $3.00 $5.00"],
-            line.Charges.Select(charge => $"{charge.Item} {charge.ThisMonth} {charge.LastMonth}"));
+        Assert.Equal(["site (Actions Linux) $2.50 $0.00 $0.00 $5.00 $3.00", "Copilot Premium Request $0.00 $0.00 $0.00 $0.00 $4.40"],
+            line.Charges.Select(charge => $"{charge.Item} {string.Join(' ', charge.Months)}"));
         Assert.Equal("$5.00", Assert.Single(line.LastMonth).ToString());
+    }
+
+    [Fact]
+    public async Task OnlyTheLargestChargesOfAllAccountsHaveARowAtFirst()
+    {
+        app.Providers.Answer("/users/ada/settings/billing/usage?year=2026&month=11", """
+            {"usageItems":[
+              {"date":"2026-11-30T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":0.5,"discountAmount":0,"netAmount":0.5,"repositoryName":"ada/site"},
+              {"date":"2026-11-30T00:00:00Z","product":"actions","sku":"Actions Linux","grossAmount":0.25,"discountAmount":0,"netAmount":0.25,"repositoryName":"ada/app"}]}
+            """);
+        app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
+        app.Providers.Answer("/customer/balance", """{"balance":50}""");
+        app.Providers.Answer("/costs/export/json", JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["2026-10-05"] = Enumerable.Range(1, 12).ToDictionary(dollars => $"zone-{dollars}")
+        }));
+        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        await Connect();
+        await app.Start();
+        var home = await app.Read("/");
+        Assert.Contains("Bright Data – – $78.00 – – zone-12 – – $12.00 – –", home);
+        Assert.Contains("zone-3 – – $3.00 – – 2 more – – $3.00 – – GitHub – – – $0.75 – 2 charges – – – $0.75 –", home);
     }
 
     // What builds in a private repository used, in minutes on Linux. December's is this month's.

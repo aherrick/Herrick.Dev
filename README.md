@@ -65,7 +65,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 - Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
 - Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday. The bars are what each of the past four months came to, as far as your accounts can tell, beside this one so far.
-- **Charges by service** lists what each account charged you for: this month's eight largest, and the rest once you open them.
+- **Charges by service** lists what each account charged you for, month by month: the ten largest, and the rest once you open them. A **?** means X wasn't connected yet when that month began.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.
 - Set a **Budget** on an account's page, and it comes under **Needs attention** once a month costs more than that.
 - Under a prepaid balance is what you spent in the last 7 and 30 days, and how long it lasts at that rate. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.

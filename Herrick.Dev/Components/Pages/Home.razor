@@ -181,20 +181,41 @@ else
                             <details>
                                 <summary>Charges by service</summary>
                                 <div class="table-wrap">
-                                    <table class="figures">
-                                        <thead><tr><th scope="col">Charges</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
+                                    <table class="figures by-month">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Charges</th>
+                                                @foreach (var start in Dashboard.Months)
+                                                {
+                                                    <th scope="col">@($"{start:MMM}")</th>
+                                                }
+                                            </tr>
+                                        </thead>
                                         <tbody>
                                             @foreach (var line in Dashboard.Spending)
                                             {
-                                                var largest = line.Charges.TakeWhile(charge => charge.ThisMonth.Amount > 0).Take(Largest).ToList();
-                                                var rest = line.Charges.Skip(largest.Count).ToList();
+                                                var shown = line.Charges.FindAll(largest.Contains);
+                                                var rest = line.Charges.FindAll(charge => !largest.Contains(charge));
                                                 // One more takes no more room than a row that says so.
                                                 if (rest.Count == 1)
                                                 {
-                                                    (largest, rest) = (line.Charges, []);
+                                                    (shown, rest) = (line.Charges, []);
                                                 }
-                                                <tr><th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th><td>@Amounts(line.ThisMonth)</td><td>@Amounts(line.LastMonth, "None")</td></tr>
-                                                @foreach (var charge in largest)
+                                                <tr>
+                                                    <th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th>
+                                                    @if (line.Months is null)
+                                                    {
+                                                        <td colspan="@Dashboard.Months.Count">Unknown</td>
+                                                    }
+                                                    else
+                                                    {
+                                                        @foreach (var amounts in line.Months)
+                                                        {
+                                                            <td title="@(amounts is null ? "Unknown" : null)">@(amounts is null ? "?" : Amounts(amounts, "–"))</td>
+                                                        }
+                                                    }
+                                                </tr>
+                                                @foreach (var charge in shown)
                                                 {
                                                     @Row(charge, "part")
                                                 }
@@ -202,9 +223,11 @@ else
                                                 {
                                                     var isOpen = open.Contains(line.Name);
                                                     <tr class="part">
-                                                        <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(line.Name)">@rest.Count @(largest.Count > 0 ? "more" : "charges")</button></td>
-                                                        <td>@Sum(rest.Select(charge => charge.ThisMonth))</td>
-                                                        <td>@Sum(rest.Select(charge => charge.LastMonth))</td>
+                                                        <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(line.Name)">@rest.Count @(shown.Count > 0 ? "more" : "charges")</button></td>
+                                                        @for (var index = 0; index < Dashboard.Months.Count; index++)
+                                                        {
+                                                            <td>@Sum(rest.Select(charge => charge.Months[index]))</td>
+                                                        }
                                                     </tr>
                                                     @if (isOpen)
                                                     {
@@ -289,7 +312,7 @@ else
 
 @code {
     const int Soon = 90;
-    const int Largest = 8;
+    const int Largest = 10;
     // A time beside "2 failed" would otherwise seem to be when that was.
     const string LastPush = "Times are the last push";
 
@@ -298,6 +321,7 @@ else
     readonly HashSet<string> open = [];
     List<RenewalLine> soon = [];
     List<RenewalLine> later = [];
+    HashSet<Charge> largest = [];
 
     // When there's only one store, it needs no column.
     bool hasStores => Dashboard.Apps.DistinctBy(row => row.Item.Store).Count() > 1;
@@ -323,6 +347,9 @@ else
         var limit = Clock.Today.AddDays(Soon);
         soon = Dashboard.Renewals.FindAll(line => line.Date <= limit);
         later = Dashboard.Renewals.FindAll(line => line.Date > limit);
+        // Of all accounts together, so that one with only small charges takes a single row. Currencies can't be compared.
+        largest = [.. Dashboard.Spending.SelectMany(line => line.Charges).GroupBy(charge => charge.ThisMonth.Currency)
+            .SelectMany(group => group.OrderByDescending(charge => charge.Total).Take(Largest))];
     }
 
     bool Has(Section section) => Dashboard.FeedsFor(section).Count > 0;
@@ -387,8 +414,10 @@ else
                     <span class="tag off aside">Deleted</span>
                 }
             </td>
-            <td>@Sum([charge.ThisMonth])</td>
-            <td>@Sum([charge.LastMonth])</td>
+            @foreach (var amount in charge.Months)
+            {
+                <td>@Sum([amount])</td>
+            }
         </tr>;
 
     RenderFragment Table(List<RenewalLine> lines) =>
