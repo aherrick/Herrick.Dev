@@ -112,11 +112,22 @@ public sealed class GitHubTests : IAsyncDisposable
     public async Task TheFifteenMostRecentlyPushedActiveRepositoriesAreShown()
     {
         Repositories(20);
-        var repos = (await Connect()).Repos;
+        // All of them are chosen, as a new connection starts with fifteen.
+        var repos = (await Connect([.. Enumerable.Range(1, 20).Select(number => $"{number}")])).Repos;
         Assert.Equal(15, repos.Count);
         // The second is archived.
         Assert.Equal(["ada/repo-1", "ada/repo-3"], repos.Take(2).Select(row => row.Item.Name));
         Assert.Equal(15, app.Providers.Requests.Count(url => url.Contains("/actions/workflows")));
+    }
+
+    [Theory]
+    // One is archived, so these are all shown, and so is any that's added later.
+    [InlineData(16, 0)]
+    [InlineData(17, 15)]
+    public async Task ANewConnectionStartsWithNoMoreThanItShows(int count, int selected)
+    {
+        Repositories(count);
+        Assert.Equal(selected, Assert.Single((await Connect()).Connections).Tracked.Count);
     }
 
     [Theory]

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
@@ -89,13 +90,19 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         var user = await Get("/user", access, ct);
         // It stays with the account it was connected for, whichever one the user switches to later.
         access.Settings.TryAdd("Login", (string)user["login"]);
-        return new(user["id"].ToString(), (string)user["login"], [.. (await Repositories(access, _ => true, int.MaxValue, ct))
-            .Select(repo => new Choice(repo["id"].ToString(), (string)repo["full_name"]))]);
+        var repositories = await Repositories(access, ct)
+            .Select(repo => new Choice(repo["id"].ToString(), (string)repo["full_name"])).ToListAsync(ct);
+        // It starts with no more than it shows. When they all fit, the choice stays empty, so that new ones show, too.
+        if (access.Tracked is [] && repositories.Count > Shown)
+        {
+            access.Tracked = [.. repositories.Take(Shown).Select(repo => repo.Id)];
+        }
+        return new(user["id"].ToString(), (string)user["login"], repositories);
     }
 
     async Task<SourceData> Builds(Access access, CancellationToken ct)
     {
-        var repositories = (await Repositories(access, access.Tracks, Shown, ct)).Take(Shown).ToList();
+        var repositories = await Repositories(access, ct).Where(repo => access.Tracks(repo["id"].ToString())).Take(Shown).ToListAsync(ct);
         var workflows = await Task.WhenAll(repositories.Select(repo => Workflows((string)repo["full_name"], access, ct)));
         // One repository can hide its builds. When they all do, it's the sign-in that lacks access.
         if (workflows.Length > 0 && Array.TrueForAll(workflows, ids => ids is null))
@@ -114,20 +121,20 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         };
     }
 
-    // The most recently pushed come first, so it stops asking for more once there are enough.
-    async Task<List<JsonNode>> Repositories(Access access, Func<string, bool> isWanted, int enough, CancellationToken ct)
+    // The most recently pushed come first. It asks for the next page only once that's needed.
+    async IAsyncEnumerable<JsonNode> Repositories(Access access, [EnumeratorCancellation] CancellationToken ct)
     {
-        var repositories = new List<JsonNode>();
-        for (var page = 1; repositories.Count < enough; page++)
+        JsonArray batch;
+        var page = 1;
+        do
         {
-            var batch = (await Get($"/user/repos?sort=pushed&per_page={PageSize}&page={page}", access, ct)).AsArray();
-            repositories.AddRange(batch.Where(repo => !(bool)repo["archived"] && isWanted(repo["id"].ToString())));
-            if (batch.Count < PageSize)
+            batch = (await Get($"/user/repos?sort=pushed&per_page={PageSize}&page={page++}", access, ct)).AsArray();
+            foreach (var repo in batch.Where(repo => !(bool)repo["archived"]))
             {
-                break;
+                yield return repo;
             }
         }
-        return repositories;
+        while (batch.Count == PageSize);
     }
 
     // The IDs of those that are turned on, or null when the repository hides them.
