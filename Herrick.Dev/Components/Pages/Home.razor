@@ -259,9 +259,16 @@ else
         }
     </div>
 
+    @if (Dashboard.Minutes is { } minutes)
+    {
+        <Panel Title="@($"{minutes.Feed.Provider.Name} Actions minutes")" Section="minutes.Feed.Source.Section" Account="minutes.Feed.Connection">
+            <MinutesMeter Minutes="minutes.Item" />
+        </Panel>
+    }
+
     @foreach (var feed in Dashboard.FeedsFor(Section.GitHub))
     {
-        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.GitHub" Account="feed.Connection" Hints="@(minutes is null ? [LastPush] : [minutes, LastPush])">
+        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.GitHub" Account="feed.Connection" Hints="[LastPush]">
             @if (Dashboard.Repos.Count > 0)
             {
                 <RepoList Repos="Dashboard.Repos" />
@@ -294,8 +301,6 @@ else
 
     // When there's only one store, it needs no column.
     bool hasStores => Dashboard.Apps.DistinctBy(row => row.Item.Store).Count() > 1;
-
-    string minutes => Dashboard.Minutes is { } plan ? $"{plan.Used:N0} of {plan.Included:N0} Actions minutes used" : null;
 
     // "so far, on pace for about $63. Last month was $72.25, without X."
     string month

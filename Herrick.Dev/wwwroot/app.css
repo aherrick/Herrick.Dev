@@ -109,8 +109,8 @@ form p { margin-top: 4px; }
 .alerts li > :last-child { flex: none; }
 
 .table-wrap { overflow-x: auto; margin-bottom: 12px; }
-table a, .repos a { text-decoration: none; }
-table a:hover, .repos a:hover { text-decoration: underline; }
+table a, .repos a, .runners a { text-decoration: none; }
+table a:hover, .repos a:hover, .runners a:hover { text-decoration: underline; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
 th:last-child, td:last-child { padding-right: 0; }
@@ -149,6 +149,18 @@ tr:has(+ .part) > * { border-bottom: 0; }
 
 .balances { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 12px; }
 .balances .value { font-size: 18px; }
+
+.meter { --fill: var(--accent); height: 8px; margin-bottom: 12px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--fill) 25%, var(--surface)); }
+.meter.warning { --fill: var(--warning); }
+.meter.critical { --fill: var(--critical); }
+.meter > span { display: block; height: 100%; background: var(--fill); }
+/* Down one column, then the other. They line up with those of the repositories below. */
+.runners { columns: 400px 2; column-gap: 32px; margin: 0; padding: 0; list-style: none; }
+.runners li { display: grid; grid-template-columns: 45% 1fr 56px; align-items: center; margin: 0; padding: 7px 0; border-top: 1px solid var(--grid); break-inside: avoid; }
+.runners a { margin-right: 4px; font-weight: 500; }
+.runners li > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.bar > span { display: block; min-width: 2px; height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.bar.rest > span { background: var(--axis); }
 
 /* The lines are drawn to fill it, and what's written around them stays the same size. */
 .chart { position: relative; height: 120px; margin: 20px 76px 36px 40px; font-size: 12px; font-variant-numeric: tabular-nums; }

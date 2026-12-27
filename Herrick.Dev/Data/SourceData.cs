@@ -105,7 +105,20 @@ public enum Urgency
 
 /// <summary>The minutes of builds a plan includes each month, and how many of this month's are used.</summary>
 /// <param name="Url">Where to see and change what happens after that.</param>
-public sealed record BuildMinutes(int Used, int Included, string Url);
+public sealed record BuildMinutes(int Used, int Included, string Url)
+{
+    /// <summary>What used them, the most first.</summary>
+    public List<RunnerMinutes> Runners { get; init; } = [];
+
+    [JsonIgnore]
+    public int Percent => 100 * Used / Included;
+}
+
+/// <summary>How many of those minutes one repository's builds used on one kind of runner.</summary>
+/// <param name="Repo">Null when GitHub doesn't say which.</param>
+/// <param name="Runner">GitHub's own word for it, such as "Windows".</param>
+/// <param name="Url">The page with those builds.</param>
+public sealed record RunnerMinutes(string Repo, string Runner, int Used, string Url);
 
 /// <summary>Something running in a cloud account.</summary>
 public sealed record Resource(string Name, string Type, string Group, string Location, string Url)

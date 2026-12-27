@@ -84,8 +84,8 @@ public sealed class Dashboard
     const int Week = 7;
     const int ReadingsShown = 50;
 
-    // The percentage of a plan's minutes. GitHub itself sends an email at 90.
-    const int NearlyUsed = 80;
+    /// <summary>The percentage of a plan's minutes that needs attention. GitHub itself sends an email at 90.</summary>
+    public const int NearlyUsed = 80;
 
     readonly Clock clock;
     readonly List<Provider> providers;
@@ -111,7 +111,8 @@ public sealed class Dashboard
         Sites = Rows(data => data.Sites);
         Repos = Rows(data => data.Repos);
         // Last month's have started over since.
-        Minutes = feeds.Find(feed => feed.Snapshot?.Data?.Minutes is not null && MissingFrom(feed) is null)?.Snapshot.Data.Minutes;
+        Minutes = feeds.Where(feed => feed.Snapshot?.Data?.Minutes is not null && MissingFrom(feed) is null)
+            .Select(feed => new Row<BuildMinutes>(feed.Snapshot.Data.Minutes, feed)).FirstOrDefault();
         Renewals = FindRenewals();
         Balances = FindBalances(costs, balances);
         Readings = [.. Balances.SelectMany(line => ReadingsOf(line.Feed.Connection, balances).TakeLast(ReadingsShown)
@@ -150,7 +151,7 @@ public sealed class Dashboard
     public List<Row<Repo>> Repos { get; }
 
     /// <summary>Null when that isn't known.</summary>
-    public BuildMinutes Minutes { get; }
+    public Row<BuildMinutes> Minutes { get; }
 
     /// <summary>What expires, soonest first.</summary>
     public List<RenewalLine> Renewals { get; }
@@ -512,21 +513,20 @@ public sealed class Dashboard
 
     IEnumerable<Alert> MinuteAlerts()
     {
-        if (Minutes is null)
+        if (Minutes is not { Item: var minutes })
         {
             yield break;
         }
-        var percent = 100 * Minutes.Used / Minutes.Included;
         var next = clock.Until(clock.MonthStart.AddMonths(1));
-        if (percent >= 100)
+        if (minutes.Percent >= 100)
         {
             yield return new(true, "Your GitHub plan's Actions minutes are used up.",
-                $"Builds in private repositories stop or cost extra. You get new minutes {next}.", "Open billing", Minutes.Url);
+                $"Builds in private repositories stop or cost extra. You get new minutes {next}.", "Open billing", minutes.Url);
         }
-        else if (percent >= NearlyUsed)
+        else if (minutes.Percent >= NearlyUsed)
         {
-            yield return new(false, $"You've used {percent}% of your GitHub plan's Actions minutes.",
-                $"Once they're used up, builds in private repositories stop or cost extra. You get new ones {next}.", "Open billing", Minutes.Url)
+            yield return new(false, $"You've used {minutes.Percent}% of your GitHub plan's Actions minutes.",
+                $"Once they're used up, builds in private repositories stop or cost extra. You get new ones {next}.", "Open billing", minutes.Url)
             {
                 Key = "GitHub Actions minutes"
             };

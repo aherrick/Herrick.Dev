@@ -307,8 +307,8 @@ public sealed class GitHubTests : IAsyncDisposable
         """);
 
     [Theory]
-    [InlineData("free", "1,200 of 2,000 Actions minutes used")]
-    [InlineData("pro", "1,200 of 3,000 Actions minutes used")]
+    [InlineData("free", "1,200 of 2,000 used. 800 left.")]
+    [InlineData("pro", "1,200 of 3,000 used. 1,800 left.")]
     // What another one includes isn't known.
     [InlineData("enterprise", null)]
     [InlineData(null, null)]
@@ -325,10 +325,72 @@ public sealed class GitHubTests : IAsyncDisposable
               {"date":"2026-12-03T00:00:00Z","product":"actions","sku":"Actions storage","unitType":"GigabyteHours","quantity":9000,"grossAmount":3.02,"discountAmount":3.02,"netAmount":0,"repositoryName":"app"}]}
             """);
         Used(1999, month: 11);
-        // The 300 on Windows cost as much as 500 on Linux, and those of a public repository are free.
-        Assert.Equal(expected, (await Connect()).Minutes is { } minutes ? $"{minutes.Used:N0} of {minutes.Included:N0} Actions minutes used" : null);
+        var minutes = (await Connect()).Minutes;
         await app.Start();
-        Assert.Contains($"GitHub Updated 10:00 AM {(expected is null ? "" : $"{expected} ")}Times are the last push", await app.Read("/"));
+        var home = await app.Read("/");
+        Assert.Equal(expected is not null, home.Contains("Actions minutes"));
+        if (expected is not null)
+        {
+            // The 300 on Windows cost as much as 500 on Linux, and those of a public repository are free.
+            Assert.Contains($"GitHub Actions minutes Updated 10:00 AM {expected} You get new ones in 17 days. app Linux 600 app Windows 500 api Linux 100 GitHub Updated", home);
+            Assert.Equal(["https://github.com/ada/app/actions", "https://github.com/ada/api/actions"], minutes.Item.Runners.Select(runner => runner.Url).Distinct());
+        }
+    }
+
+    [Theory]
+    // One more takes no more room than a row that says so.
+    [InlineData(6, "app-6 Linux 60 app-5 Linux 50 app-4 Linux 40 app-3 Linux 30 app-2 Linux 20 app-1 Linux 10 GitHub Updated")]
+    [InlineData(8, "app-8 Linux 80 app-7 Linux 70 app-6 Linux 60 app-5 Linux 50 app-4 Linux 40 3 others 60 GitHub Updated")]
+    public async Task WhatUsedTheMostMinutesComesFirst(int count, string expected)
+    {
+        plan = "free";
+        app.Providers.Answer("/settings/billing/usage?year=2026&month=12", JsonSerializer.Serialize(new
+        {
+            usageItems = Enumerable.Range(1, count).Select(number => new
+            {
+                date = "2026-12-02T00:00:00Z", sku = "Actions Linux", unitType = "Minutes", grossAmount = number * 0.06m, netAmount = 0, repositoryName = $"app-{number}"
+            })
+        }));
+        await Connect();
+        await app.Start();
+        Assert.Contains(expected, await app.Read("/"));
+    }
+
+    [Fact]
+    public async Task MinutesCountWithoutTheirRepository()
+    {
+        plan = "free";
+        app.Providers.Answer("/settings/billing/usage?year=2026&month=12", """
+            {"usageItems":[{"date":"2026-12-02T00:00:00Z","product":"actions","sku":"Actions macOS 3-core","unitType":"Minutes","quantity":3,"grossAmount":0.186,"discountAmount":0.186,"netAmount":0}]}
+            """);
+        await Connect();
+        await app.Start();
+        Assert.Contains("31 of 2,000 used. 1,969 left. You get new ones in 17 days. Unknown macOS 3-core 31 GitHub Updated", await app.Read("/"));
+    }
+
+    [Theory]
+    [InlineData(0, "0 of 2,000 used. 2,000 left. You get new ones in 17 days. GitHub Updated")]
+    [InlineData(2300, "2,300 of 2,000 used. None left. You get new ones in 17 days. app Linux 2,300 GitHub Updated")]
+    public async Task ThereAreNeverFewerThanNoMinutesLeft(int minutes, string expected)
+    {
+        plan = "free";
+        Used(minutes);
+        await Connect();
+        await app.Start();
+        Assert.Contains(expected, await app.Read("/"));
+    }
+
+    [Fact]
+    public async Task TheMinutesSayWhenTheyWereRead()
+    {
+        plan = "free";
+        await Connect();
+        // Builds are due again before they are.
+        await app.SyncAfter(TimeSpan.FromMinutes(5));
+        await app.Start();
+        var home = await app.Read("/");
+        Assert.Contains("GitHub Actions minutes Updated 10:00 AM", home);
+        Assert.Contains("GitHub Updated 10:05 AM", home);
     }
 
     [Theory]
@@ -358,13 +420,13 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Single((await Connect()).Alerts);
         // Within the hour, as they can run out within a day.
         Used(1960);
-        Assert.Equal(1960, (await app.SyncAfter(TimeSpan.FromHours(1))).Minutes.Used);
+        Assert.Equal(1960, (await app.SyncAfter(TimeSpan.FromHours(1))).Minutes.Item.Used);
         app.Time.Now += TimeSpan.FromDays(17);
         var dashboard = await app.Dashboard();
         Assert.Null(dashboard.Minutes);
         Assert.Empty(dashboard.Alerts);
         dashboard = await app.SyncAfter(TimeSpan.Zero);
-        Assert.Equal((0, 2000), (dashboard.Minutes.Used, dashboard.Minutes.Included));
+        Assert.Equal((0, 2000), (dashboard.Minutes.Item.Used, dashboard.Minutes.Item.Included));
         Assert.Empty(dashboard.Alerts);
     }
 

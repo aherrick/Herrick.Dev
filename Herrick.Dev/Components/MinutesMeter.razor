@@ -1,0 +1,47 @@
+@* How much of what a plan includes is used up, and which repositories' builds used the most of it. *@
+@inject Clock Clock
+
+<p>
+    <span class="value">@($"{Minutes.Used:N0}")</span>
+    <span class="muted">@($"of {Minutes.Included:N0} used. {left} left. You get new ones {Clock.Until(Clock.MonthStart.AddMonths(1))}.")</span>
+</p>
+<div class="meter @look" aria-hidden="true"><span style="width: @Math.Min(Minutes.Percent, 100)%"></span></div>
+@if (rows.Count > 0)
+{
+    <ol class="runners">
+        @foreach (var row in rows)
+        {
+            <li>
+                <span><Anchor Href="@row.Url">@(row.Repo ?? "Unknown")</Anchor> <span class="muted small">@row.Runner</span></span>
+                <span class="bar @(row.Runner is null ? "rest" : null)" aria-hidden="true"><span style="width: @(100 * row.Used / most)%"></span></span>
+                <span>@($"{row.Used:N0}")</span>
+            </li>
+        }
+    </ol>
+}
+
+@code {
+    const int Largest = 5;
+
+    [Parameter, EditorRequired] public BuildMinutes Minutes { get; set; }
+
+    List<RunnerMinutes> rows = [];
+    int most;
+
+    string left => Minutes.Used < Minutes.Included ? $"{Minutes.Included - Minutes.Used:N0}" : "None";
+
+    // As pressing as its alert.
+    string look => Minutes.Percent >= 100 ? "critical" : Minutes.Percent >= Dashboard.NearlyUsed ? "warning" : null;
+
+    protected override void OnParametersSet()
+    {
+        rows = Minutes.Runners;
+        // One more takes no more room than a row that says so.
+        if (rows.Count > Largest + 1)
+        {
+            rows = rows[..Largest];
+            rows.Add(new($"{Minutes.Runners.Count - Largest} others", null, Minutes.Used - rows.Sum(row => row.Used), Minutes.Url));
+        }
+        most = rows.Select(row => row.Used).DefaultIfEmpty().Max();
+    }
+}

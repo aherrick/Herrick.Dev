@@ -35,7 +35,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
 
     public override string Name => "GitHub";
 
-    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, month-to-date charges and how much of your plan's Actions minutes is used";
+    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, month-to-date charges, and which repositories use up your plan's Actions minutes";
 
     public override Step[] Steps =>
     [
@@ -234,11 +234,19 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
             return null;
         }
         var free = await List("visibility=public&affiliation=owner", access, ct).Select(repo => Name((string)repo["full_name"])).ToHashSetAsync(cancellationToken: ct);
-        var used = usage.Where(item => (string)item["unitType"] == "Minutes" && !free.Contains(Name((string)item["repositoryName"])))
-            .Sum(item => (decimal)item["grossAmount"]);
-        return new((int)(used / LinuxMinute), included, "https://github.com/settings/billing");
+        var counted = usage.Where(item => (string)item["unitType"] == "Minutes" && !free.Contains(Name((string)item["repositoryName"]))).ToList();
+        return new(Count(counted), included, "https://github.com/settings/billing")
+        {
+            // Which workflow it was, GitHub only says on its own pages.
+            Runners = [.. counted.GroupBy(item => (Repo: Name((string)item["repositoryName"]), Runner: ((string)item["sku"]).Replace("Actions ", "")))
+                .Select(group => new RunnerMinutes(group.Key.Repo, group.Key.Runner, Count(group),
+                    group.Key.Repo is null ? null : $"https://github.com/{access.Settings["Login"]}/{group.Key.Repo}/actions"))
+                .Where(runner => runner.Used > 0).OrderByDescending(runner => runner.Used)]
+        };
 
-        static string Name(string repository) => repository?.Split('/')[^1];
+        static int Count(IEnumerable<JsonNode> items) => (int)(items.Sum(item => (decimal)item["grossAmount"]) / LinuxMinute);
+
+        static string Name(string repository) => string.IsNullOrEmpty(repository) ? null : repository.Split('/')[^1];
     }
 
     Task<JsonNode> Get(string path, Access access, CancellationToken ct) => Send(HttpMethod.Get, path, access, ct);
