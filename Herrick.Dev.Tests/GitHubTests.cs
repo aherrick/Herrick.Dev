@@ -180,9 +180,28 @@ public sealed class GitHubTests : IAsyncDisposable
         Assert.Equal(["CI Passed", "Release Failed", "Nightly Failed"],
             Assert.Single(dashboard.Repos).Item.Builds.Select(build => $"{build.Workflow} {build.Result}"));
         Assert.Equal(["Release failed in ada/repo-1.", "Nightly failed in ada/repo-1."], dashboard.Alerts.Select(alert => alert.Title));
-        Assert.Equal(("Its latest run on main was 8:00 AM.", "Open build", "https://github.com/ada/repo-1/actions/runs/1"),
+        Assert.Equal(("Its latest run on main was 8:00 AM. This goes away when it passes, or after a week.", "Open build", "https://github.com/ada/repo-1/actions/runs/1"),
             (dashboard.Alerts[0].Detail, dashboard.Alerts[0].Action, dashboard.Alerts[0].Url));
         Assert.Empty((await app.SyncAfter(TimeSpan.FromDays(8))).Alerts);
+    }
+
+    [Fact]
+    public async Task AMutedFailureStaysMutedUntilTheWorkflowPasses()
+    {
+        workflows.Add(("Release", "FAILURE"));
+        await app.Get<DashboardService>().Mute(Assert.Single((await Connect()).Alerts), true);
+        // It runs again, is cancelled, and then fails once more.
+        foreach (var conclusion in (string[])[null, "CANCELLED", "FAILURE"])
+        {
+            workflows[1] = ("Release", conclusion);
+            Assert.Empty((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts);
+        }
+        Assert.Equal("Release failed in ada/repo-1.", Assert.Single((await app.Dashboard()).Muted).Title);
+
+        workflows[1] = ("Release", "SUCCESS");
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromMinutes(5))).Muted);
+        workflows[1] = ("Release", "FAILURE");
+        Assert.Equal("Release failed in ada/repo-1.", Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts).Title);
     }
 
     [Fact]

@@ -71,7 +71,7 @@ public sealed class NewsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task WhatIsMutedStaysOutOfTheWayUntilItIsUnmuted()
+    public async Task WhatIsMutedStaysOutOfTheWayUntilItGoesAwayOrIsUnmuted()
     {
         await ConnectX();
         Credits(4);
@@ -84,20 +84,45 @@ public sealed class NewsTests : IAsyncDisposable
         Assert.Empty(dashboard.Alerts);
         Assert.Equal("X has $4.00 left.", Assert.Single(dashboard.Muted).Title);
 
-        // It's about the balance, whatever that is. It isn't there while there's enough, and stays muted when it comes back.
-        Credits(25);
-        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Muted);
+        // It's about the balance, whatever that is.
         await app.Restart();
         Credits(3);
         Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
         Assert.Equal("X has $3.00 left.", Assert.Single((await app.Dashboard()).Muted).Title);
         await app.Start();
-        Assert.Contains("Nothing needs attention 1 muted ! X has $3.00 left. That's under your $5.00 warning.", await app.Read("/"));
+        Assert.Contains("Nothing needs attention 1 muted until it goes away ! X has $3.00 left. That's under your $5.00 warning.", await app.Read("/"));
 
         await app.Get<DashboardService>().Mute(alert, false);
         Assert.Empty((await app.Dashboard()).Muted);
         Assert.Equal(["X has $3.00 left."], await NewsAfter(TimeSpan.Zero));
         Assert.Contains("Needs attention ! X has $3.00 left.", await app.Read("/"));
+
+        // Once there was enough again, running low is new.
+        await app.Get<DashboardService>().Mute(alert, true);
+        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
+        Credits(25);
+        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
+        Credits(2);
+        Assert.Equal(["X has $2.00 left."], await NewsAfter(TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public async Task AMuteOutlastsBeingOffline()
+    {
+        await ConnectX();
+        void Refuse() => app.Providers.Answer("/2/usage/credits", """{"detail":"Not in your plan"}""", HttpStatusCode.Forbidden);
+        Refuse();
+        await app.Get<DashboardService>().Mute(Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts), true);
+        app.Providers.IsOffline = true;
+        Assert.Equal("This PC is offline.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
+        app.Providers.IsOffline = false;
+        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
+        Assert.Equal("X balance last updated 10:00 AM.", Assert.Single((await app.Dashboard()).Muted).Title);
+
+        Credits(20);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Muted);
+        Refuse();
+        Assert.Equal(["X balance last updated 2:00 PM."], await NewsAfter(TimeSpan.FromHours(1)));
     }
 
     [Fact]

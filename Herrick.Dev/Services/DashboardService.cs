@@ -28,7 +28,7 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             clock);
     }
 
-    /// <summary>Keeps an alert out of the way, also when it comes back, until it's unmuted.</summary>
+    /// <summary>Keeps an alert out of the way until it goes away or is unmuted.</summary>
     public async Task Mute(Alert alert, bool isMuted)
     {
         await using var db = await databases.CreateDbContextAsync();
@@ -37,5 +37,15 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             ? db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO MutedAlerts VALUES ({alert.Key})")
             : db.MutedAlerts.Where(muted => muted.Key == alert.Key).ExecuteDeleteAsync());
         sync.NotifyChanged();
+    }
+
+    /// <summary>Unmutes what has gone away, so that it's new if it comes back.</summary>
+    public async Task EndMutes(CancellationToken ct)
+    {
+        await using var db = await databases.CreateDbContextAsync(ct);
+        if (await db.MutedAlerts.AnyAsync(ct) && (await Load()).Over is { Count: > 0 } over)
+        {
+            await db.MutedAlerts.Where(muted => over.Contains(muted.Key)).ExecuteDeleteAsync(ct);
+        }
     }
 }

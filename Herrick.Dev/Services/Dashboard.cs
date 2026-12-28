@@ -145,6 +145,7 @@ public sealed class Dashboard
         Trend = FindTrend();
         var all = alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical).ToLookup(alert => muted.Contains(alert.Key));
         (Alerts, Muted) = ([.. all[false]], [.. all[true]]);
+        Over = [.. muted.Except(Muted.Select(alert => alert.Key)).Except(FindUndecided())];
     }
 
     public List<Connection> Connections { get; }
@@ -164,6 +165,9 @@ public sealed class Dashboard
 
     /// <summary>What would be among them if the user hadn't muted it.</summary>
     public List<Alert> Muted { get; }
+
+    /// <summary>The keys of what the user muted and has gone away since. If it comes back, that's new.</summary>
+    public List<string> Over { get; }
 
     public List<Row<AppRelease>> Apps { get; }
 
@@ -439,6 +443,19 @@ public sealed class Dashboard
         return alerts;
     }
 
+    // The keys of alerts that aren't there now, but may be again without anything having changed: a source can fail for
+    // another reason for a while, as when this PC is offline, and a build that runs again or was cancelled didn't pass.
+    IEnumerable<string> FindUndecided() =>
+    [
+        .. feeds.Where(feed => feed.HasProblem).SelectMany(feed => (string[])[feed.Provider.Rejected, KeyOf(feed)]),
+        .. Repos.SelectMany(row => row.Item.Builds.Where(build => build.Result is BuildResult.Running or BuildResult.Other)
+            .Select(build => FailureOf(row, build)))
+    ];
+
+    static string KeyOf(Feed feed) => $"{feed.Provider.Name} {feed.Source.Name}";
+
+    static string FailureOf(Row<Repo> row, Build build) => $"{build.Workflow} failed in {row.Item.Name}.";
+
     // One alert for each cause, however many sources it stops.
     IEnumerable<Alert> ConnectionAlerts(Connection connection)
     {
@@ -461,7 +478,7 @@ public sealed class Dashboard
         foreach (var feed in failing.Where(feed => feed.Snapshot.Problem is Problem.Permission or Problem.Consent or Problem.Setup
             || (feed.IsUnknown && feed.Snapshot.Problem == Problem.Temporary)))
         {
-            var key = $"{provider.Name} {feed.Source.Name}";
+            var key = KeyOf(feed);
             if (feed.Snapshot.Problem == Problem.Consent)
             {
                 yield return new(false, feed.Snapshot.Error, $"{rest}You get a code to enter on {provider.Name}'s page, just once.",
@@ -540,8 +557,9 @@ public sealed class Dashboard
     // An older failure has been seen, or is in a repository nobody builds anymore.
     IEnumerable<Alert> BuildAlerts(Row<Repo> row) => row.Item.Builds
         .Where(build => build.Result == BuildResult.Failed && clock.DayOf(build.At.Value) >= clock.Today.AddDays(-Week))
-        .Select(build => new Alert(false, $"{build.Workflow} failed in {row.Item.Name}.",
-            $"{(build.Branch is null ? "Its latest run" : $"Its latest run on {build.Branch}")} was {clock.When(build.At.Value)}.", "Open build", build.Url)
+        .Select(build => new Alert(false, FailureOf(row, build),
+            $"{(build.Branch is null ? "Its latest run" : $"Its latest run on {build.Branch}")} was {clock.When(build.At.Value)}. "
+                + "This goes away when it passes, or after a week.", "Open build", build.Url)
         {
             Build = new(build, row.Feed)
         });

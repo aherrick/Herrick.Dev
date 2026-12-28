@@ -116,7 +116,7 @@ public sealed class ReleaseChange
     public ReleaseState State { get; set; }
 }
 
-/// <summary>An alert the user muted. It stays out of the way, also when it comes back, until they unmute it.</summary>
+/// <summary>An alert the user muted. It stays out of the way until it goes away or they unmute it.</summary>
 public sealed class MutedAlert
 {
     /// <summary>What it's about, as its <see cref="Services.Alert.Key"/> says it.</summary>

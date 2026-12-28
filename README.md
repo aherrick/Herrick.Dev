@@ -14,7 +14,7 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 
 The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
 
-When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Mute** what you already know about, and it stays folded away, without notifications, until you unmute it.
+When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Mute** what you already know about, and it stays folded away, without notifications, until it's solved. If it happens again after that, you hear about it.
 
 ## Settings
 

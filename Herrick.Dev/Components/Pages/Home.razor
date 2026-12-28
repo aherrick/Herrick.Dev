@@ -28,7 +28,7 @@ else
             @if (Dashboard.Muted.Count > 0)
             {
                 <details>
-                    <summary>@Dashboard.Muted.Count muted</summary>
+                    <summary>@Dashboard.Muted.Count muted until @(Dashboard.Muted.Count == 1 ? "it goes" : "they go") away</summary>
                     @Alerts(Dashboard.Muted, true)
                 </details>
             }

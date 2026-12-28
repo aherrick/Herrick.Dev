@@ -171,6 +171,18 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AMutedRejectionStaysMutedWhenTheAppStartsAgain()
+    {
+        app.Providers.Answer("/2/usage/tweets", """{"detail":"No such token"}""", HttpStatusCode.Unauthorized);
+        FillInX("mistyped");
+        await app.Get<DashboardService>().Mute(Assert.Single((await app.SyncAfter(Moment)).Alerts), true);
+        await app.Restart();
+        // The settings haven't been read yet.
+        Assert.Empty((await app.Dashboard()).Muted);
+        Assert.Equal("X isn't connected yet.", Assert.Single((await app.SyncAfter(Moment)).Muted).Title);
+    }
+
+    [Fact]
     public async Task AnOutageWhileConnectingIsTriedAgain()
     {
         app.Providers.IsOffline = true;

@@ -1,7 +1,8 @@
 namespace Herrick.Dev.Services;
 
 /// <summary>Keeps the dashboard current for as long as the app runs.</summary>
-public sealed class Worker(ConnectionService connections, SyncService sync, ILogger<Worker> log) : BackgroundService
+public sealed class Worker(ConnectionService connections, SyncService sync, DashboardService dashboards, ILogger<Worker> log)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -21,10 +22,11 @@ public sealed class Worker(ConnectionService connections, SyncService sync, ILog
         while (await timer.WaitForNextTickAsync(stopping));
     }
 
-    /// <summary>Takes in changes to the settings file, then syncs what's due.</summary>
+    /// <summary>Takes in changes to the settings file, syncs what's due, then sees which muted alerts have gone away.</summary>
     public async Task Round(CancellationToken ct)
     {
         await connections.Follow(ct);
         await sync.SyncDue(ct);
+        await dashboards.EndMutes(ct);
     }
 }
