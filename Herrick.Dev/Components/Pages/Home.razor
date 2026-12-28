@@ -148,7 +148,7 @@ else
                         </p>
                         @if (Dashboard.Trend is not null)
                         {
-                            <SpendingChart />
+                            <SpendingChart Dashboard="Dashboard" />
                         }
                         @if (Dashboard.Balances.Count > 0)
                         {

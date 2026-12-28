@@ -1,16 +1,16 @@
-@* What was spent by the end of each day, for all services or the one that's picked. This month is drawn against the last, or whichever months are picked. Point at a day to see its amounts. *@
+@* What was spent by the end of each day, on everything or on the account or service that's picked. This month is drawn against the last, or whichever months are picked. Point at a day to see its amounts. *@
 @using System.Globalization
 
-@if (services.Count > 1)
+@if (Dashboard.Spending.Sum(line => line.Charges.Count) > 1)
 {
     <select class="service" aria-label="Service" @bind="picked" @bind:after="Show">
         <option value="">All services</option>
         @foreach (var line in Dashboard.Spending.Where(line => line.Charges.Count > 0))
         {
             <optgroup label="@line.Name">
-                @foreach (var charge in line.Charges)
+                @foreach (var (key, name, _) in ChoicesOf(line))
                 {
-                    <option value="@Key(line, charge)">@charge.Item</option>
+                    <option value="@key">@name</option>
                 }
             </optgroup>
         }
@@ -87,10 +87,10 @@
     const decimal MinStep = 0.01m;
     static readonly decimal[] Sizes = [1, 2, 2.5m, 5, 10];
 
-    [CascadingParameter] public Dashboard Dashboard { get; set; }
+    // Not a cascading one: that would come before the page has taken this away, when there's nothing to draw anymore.
+    [Parameter] public Dashboard Dashboard { get; set; }
 
-    Dictionary<string, Charge> services = [];
-    // One of those, or empty for all.
+    // The key of a choice, or empty for everything.
     string picked = "";
     // The first day of each month to draw. Null until the user picks: this month and the last.
     HashSet<DateOnly> months;
@@ -104,20 +104,17 @@
     MonthByDay thisMonth => trend.Months[^1];
     int today => thisMonth.Days.Count;
 
-    protected override void OnParametersSet()
-    {
-        services = Dashboard.Spending.SelectMany(line => line.Charges.Select(charge => (Key: Key(line, charge), charge))).DistinctBy(pair => pair.Key).ToDictionary();
-        Show();
-    }
+    protected override void OnParametersSet() => Show();
 
     void Show()
     {
+        var days = Dashboard.Spending.SelectMany(ChoicesOf).FirstOrDefault(choice => choice.Key == picked).Days;
         // What was picked can be too long ago by now.
-        if (!services.TryGetValue(picked, out var service))
+        if (days is null)
         {
             picked = "";
         }
-        trend = service is null ? Dashboard.Trend : Dashboard.TrendOf(service);
+        trend = days is null ? Dashboard.Trend : Dashboard.TrendOf(days);
         shown = trend.Months.FindAll(month => months?.Contains(month.Start) == true);
         if (shown.Count == 0)
         {
@@ -143,7 +140,18 @@
         Show();
     }
 
-    static string Key(SpendingLine line, Charge charge) => $"{line.Name} {charge.Item} {charge.Resource}";
+    // All of an account, when it has several services, and each of them.
+    static IEnumerable<(string Key, string Name, List<(DateOnly Date, Money Amount)> Days)> ChoicesOf(SpendingLine line)
+    {
+        if (line.Charges.Count > 1)
+        {
+            yield return (line.Name, $"All {line.Name}", line.Days);
+        }
+        foreach (var charge in line.Charges)
+        {
+            yield return ($"{line.Name} {charge.Item} {charge.Resource}", charge.Item, charge.Days);
+        }
+    }
 
     static string Name(MonthByDay month) => $"{month.Start:MMMM}";
 

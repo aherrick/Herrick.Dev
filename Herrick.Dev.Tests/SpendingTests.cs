@@ -61,14 +61,15 @@ public sealed class SpendingTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task TheGraphCanShowOneServiceOverTheSameMonths()
+    public async Task TheGraphCanShowOneAccountOrServiceOverTheSameMonths()
     {
         app.Providers.Answer("/costs/export/json", """
             {"2026-09-02":{"SERP API":3},"2026-11-02":{"Web Unlocker":4},"2026-12-14":{"Web Unlocker":1,"SERP API":2}}
             """);
         var dashboard = await Connect();
-        var charges = Assert.Single(dashboard.Spending).Charges;
-        var (serp, unlocker) = (dashboard.TrendOf(charges[0]), dashboard.TrendOf(charges[1]));
+        var account = Assert.Single(dashboard.Spending);
+        Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $4.00", "Dec $3.00"], dashboard.TrendOf(account.Days).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        var (serp, unlocker) = (dashboard.TrendOf(account.Charges[0].Days), dashboard.TrendOf(account.Charges[1].Days));
         Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $0.00", "Dec $2.00"], serp.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
         Assert.Equal([.. Enumerable.Repeat("$0.00", 13), "$2.00", "$2.00"], serp.ThisMonth.Select(money => $"{money}"));
         // September is there too, although this one cost nothing yet.
@@ -76,7 +77,7 @@ public sealed class SpendingTests : IAsyncDisposable
         // At first it's all of them, in this month and the last.
         await app.Start();
         var home = await app.Read("/");
-        Assert.Contains("All services SERP API Web Unlocker $0 $2 $4", home);
+        Assert.Contains("All services All Bright Data SERP API Web Unlocker $0 $2 $4", home);
         Assert.Contains("December 15: $3.00 November 15: $4.00 November 16: $4.00", home);
         Assert.Contains("November 30: $4.00 Sep $3.00 Oct $0.00 Nov $4.00 Dec $3.00", home);
     }

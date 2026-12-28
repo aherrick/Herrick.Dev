@@ -76,7 +76,7 @@ public sealed record MonthByDay(DateOnly Start, List<Money> Days)
     public Money Total => Days[^1];
 }
 
-/// <summary>How spending went, for all accounts together or for one service.</summary>
+/// <summary>How spending went, for all accounts together or for one of them or its services.</summary>
 /// <param name="Months">From the first one with charges up to this one. Last month is there whenever it's known.</param>
 public sealed record Trend(List<MonthByDay> Months)
 {
@@ -203,8 +203,8 @@ public sealed class Dashboard
     /// <summary>Null when nothing was charged, or in several currencies, as those can't be compared.</summary>
     public Trend Trend { get; }
 
-    /// <summary>The same for one service, over the same months.</summary>
-    public Trend TrendOf(Charge charge) => new(AddUp(charge.Days, Trend.Months.Select(month => month.Start)));
+    /// <summary>The same for what one account or service cost, over the same months.</summary>
+    public Trend TrendOf(List<(DateOnly Date, Money Amount)> days) => new(AddUp(days, Trend.Months.Select(month => month.Start)));
 
     /// <summary>What this month comes to if it goes on like it did until yesterday, or null when that can't be said.</summary>
     public Money Pace
