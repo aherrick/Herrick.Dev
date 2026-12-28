@@ -20,6 +20,7 @@
     <summary>@(lines.Count == 1 ? Count(lines) : $"All {Count(lines)}")</summary>
     @if (hasGroups)
     {
+        <input type="search" aria-label="Filter" placeholder="Filter by name, group or type" @bind="find" @bind:event="oninput" />
         <select aria-label="Arrange" @bind="order">
             <option value="@Order.Group">By resource group</option>
             <option value="@Order.Use">Least recently used first</option>
@@ -49,8 +50,7 @@
                             <td class="muted">@Count(group.Lines)</td>
                             <td>@LastUsed(group.Lines)</td>
                             <td></td>
-                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.ThisMonth)))</td>
-                            <td class="amount">@Amounts(Money.Total(group.Lines.SelectMany(line => line.LastMonth)))</td>
+                            @Totals(group.Lines)
                         </tr>
                         @if (isOpen)
                         {
@@ -63,7 +63,16 @@
                 }
                 else
                 {
-                    @foreach (var line in order == Order.Use ? ByUse(lines) : ByCost(lines))
+                    var shown = Arranged();
+                    @if (isFiltered)
+                    {
+                        shown = shown.FindAll(line => line.Resource.Has(find));
+                        <tr>
+                            <th scope="row" colspan="5">@shown.Count.ToString("N0") of @Count(lines)</th>
+                            @Totals(shown)
+                        </tr>
+                    }
+                    @foreach (var line in shown)
                     {
                         @Row(line)
                     }
@@ -87,10 +96,12 @@
     List<Line> later = [];
     List<(string Name, List<Line> Lines)> groups = [];
     Order order;
+    string find;
 
-    // Without groups to speak of, a list is all it takes.
+    // Without groups to speak of, a list is all it takes. What's found is one too, so that nothing has to be opened.
     bool hasGroups => groups.Count < lines.Count;
-    bool isGrouped => hasGroups && order == Order.Group;
+    bool isFiltered => hasGroups && !string.IsNullOrWhiteSpace(find);
+    bool isGrouped => hasGroups && order == Order.Group && !isFiltered;
 
     protected override void OnParametersSet()
     {
@@ -114,6 +125,13 @@
         }
     }
 
+    List<Line> Arranged() => order switch
+    {
+        Order.Group when hasGroups => [.. groups.SelectMany(group => group.Lines)],
+        Order.Use => ByUse(lines),
+        _ => ByCost(lines)
+    };
+
     static decimal Sum(List<Money> amounts) => amounts.Sum(money => money.Amount);
 
     static List<Line> ByCost(IEnumerable<Line> lines) => [.. lines.OrderByDescending(line => Sum(line.ThisMonth))
@@ -126,13 +144,16 @@
 
     static string Count(List<Line> lines) => $"{lines.Count:N0} {(lines.Count == 1 ? "resource" : "resources")}";
 
-    // "Web/sites" for Microsoft.Web/sites. When there's little room, it continues on the next line after a slash.
-    static string Type(Resource resource) => resource.Type[(resource.Type.IndexOf('.') + 1)..].Replace("/", "/\u200B");
-
     string LastUsed(List<Line> lines) => lines.Max(line => line.Resource.Usage?.Last) is { } last ? Clock.Until(last)
         : lines.Exists(line => line.Resource.Usage is not null) ? "Not in 90 days" : "–";
 
     static string Amounts(List<Money> amounts) => Sum(amounts) == 0 ? "–" : string.Join(" + ", amounts);
+
+    static RenderFragment Totals(List<Line> lines) =>
+        @<text>
+            <td class="amount">@Amounts(Money.Total(lines.SelectMany(line => line.ThisMonth)))</td>
+            <td class="amount">@Amounts(Money.Total(lines.SelectMany(line => line.LastMonth)))</td>
+        </text>;
 
     static RenderFragment Reasons(List<Line> lines) =>
         @<div class="table-wrap">
@@ -158,7 +179,8 @@
             {
                 <td>@line.Resource.Group</td>
             }
-            <td class="wrap muted">@Type(line.Resource)</td>
+            @* When there's little room, it continues on the next line after a slash. *@
+            <td class="wrap muted">@line.Resource.Kind.Replace("/", "/\u200B")</td>
             <td>@LastUsed([line])</td>
             <td>@(line.Resource.Usage is { Count: > 0 } used ? $"{used.Count:N0} {used.Of}" : "–")</td>
             <td class="amount">@Amounts(line.ThisMonth)</td>

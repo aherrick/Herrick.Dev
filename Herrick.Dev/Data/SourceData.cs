@@ -135,6 +135,14 @@ public sealed record Resource(string Name, string Type, string Group, string Loc
 
     /// <summary>Of the most pressing one.</summary>
     public Urgency Urgency { get; init; }
+
+    /// <summary>Its type as it's shown, such as "Web/sites" for Microsoft.Web/sites.</summary>
+    [JsonIgnore]
+    public string Kind => Type[(Type.IndexOf('.') + 1)..];
+
+    /// <summary>Whether every word of the text is in its name, group or type.</summary>
+    public bool Has(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .All(word => $"{Name} {Group} {Kind}".Contains(word, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <param name="Last">The last day it was used, or null when that's longer ago than the provider remembers.</param>

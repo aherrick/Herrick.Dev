@@ -285,6 +285,16 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.DoesNotContain("$", account);
     }
 
+    [Theory]
+    [InlineData("pdf", true)]
+    [InlineData("SITES", true)]
+    [InlineData(" shop  pdf ", true)]
+    [InlineData("pdf sql", false)]
+    // It would find everything.
+    [InlineData("microsoft", false)]
+    public void AResourceIsFoundByTheWordsInItsNameGroupAndType(string text, bool isFound) =>
+        Assert.Equal(isFound, new Resource("make-pdf", "Microsoft.Web/sites", "Shop", "eastus", null).Has(text));
+
     [Fact]
     public async Task CostsAreAskedForByName()
     {
