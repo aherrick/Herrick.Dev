@@ -333,8 +333,8 @@ public sealed class GitHubTests : IAsyncDisposable
         """);
 
     [Theory]
-    [InlineData("free", "1,200 of 2,000 used. 800 left.")]
-    [InlineData("pro", "1,200 of 3,000 used. 1,800 left.")]
+    [InlineData("free", "800 of 2,000 left.")]
+    [InlineData("pro", "1,800 of 3,000 left.")]
     // What another one includes isn't known.
     [InlineData("enterprise", null)]
     [InlineData(null, null)]
@@ -358,7 +358,7 @@ public sealed class GitHubTests : IAsyncDisposable
         if (expected is not null)
         {
             // The 300 on Windows cost as much as 500 on Linux, and those of a public repository are free.
-            Assert.Contains($"GitHub Actions minutes Updated 10:00 AM {expected} You get new ones in 17 days. app Linux 600 app Windows 500 api Linux 100 GitHub Updated", home);
+            Assert.Contains($"GitHub Actions minutes Updated 10:00 AM {expected} You get new ones in 17 days. 1,200 used app Linux 600 app Windows 500 api Linux 100 GitHub Updated", home);
             Assert.Equal(["https://github.com/ada/app/actions", "https://github.com/ada/api/actions"], minutes.Item.Runners.Select(runner => runner.Url).Distinct());
         }
     }
@@ -391,12 +391,12 @@ public sealed class GitHubTests : IAsyncDisposable
             """);
         await Connect();
         await app.Start();
-        Assert.Contains("31 of 2,000 used. 1,969 left. You get new ones in 17 days. Unknown macOS 3-core 31 GitHub Updated", await app.Read("/"));
+        Assert.Contains("1,969 of 2,000 left. You get new ones in 17 days. 31 used Unknown macOS 3-core 31 GitHub Updated", await app.Read("/"));
     }
 
     [Theory]
-    [InlineData(0, "0 of 2,000 used. 2,000 left. You get new ones in 17 days. GitHub Updated")]
-    [InlineData(2300, "2,300 of 2,000 used. None left. You get new ones in 17 days. app Linux 2,300 GitHub Updated")]
+    [InlineData(0, "Updated 10:00 AM 2,000 of 2,000 left. You get new ones in 17 days. GitHub Updated")]
+    [InlineData(2300, "Updated 10:00 AM 0 of 2,000 left. You get new ones in 17 days. 2,300 used app Linux 2,300 GitHub Updated")]
     public async Task ThereAreNeverFewerThanNoMinutesLeft(int minutes, string expected)
     {
         plan = "free";

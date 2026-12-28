@@ -1,13 +1,14 @@
-@* How much of what a plan includes is used up, and which repositories' builds used the most of it. *@
+@* What's left of the minutes that a plan includes, and which repositories' builds used the most. *@
 @inject Clock Clock
 
 <p>
-    <span class="value">@($"{Minutes.Used:N0}")</span>
-    <span class="muted">@($"of {Minutes.Included:N0} used. {left} left. You get new ones {Clock.Until(Clock.MonthStart.AddMonths(1))}.")</span>
+    <span class="value">@($"{Math.Max(Minutes.Included - Minutes.Used, 0):N0}")</span>
+    <span class="muted">@($"of {Minutes.Included:N0} left. You get new ones {Clock.Until(Clock.MonthStart.AddMonths(1))}.")</span>
 </p>
-<div class="meter @look" aria-hidden="true"><span style="width: @Math.Min(Minutes.Percent, 100)%"></span></div>
+<div class="meter @look" aria-hidden="true"><span style="width: @Math.Max(100 - Minutes.Percent, 0)%"></span></div>
 @if (rows.Count > 0)
 {
+    <h3>@($"{Minutes.Used:N0} used")</h3>
     <ol class="runners">
         @foreach (var row in rows)
         {
@@ -27,8 +28,6 @@
 
     List<RunnerMinutes> rows = [];
     int most;
-
-    string left => Minutes.Used < Minutes.Included ? $"{Minutes.Included - Minutes.Used:N0}" : "None";
 
     // As pressing as its alert.
     string look => Minutes.Percent >= 100 ? "critical" : Minutes.Percent >= Dashboard.NearlyUsed ? "warning" : null;

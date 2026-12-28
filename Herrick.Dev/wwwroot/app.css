@@ -1,59 +1,26 @@
-:root {
-    color-scheme: light;
-    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
-    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.10); --wash: rgba(11, 11, 11, 0.05);
-    --accent: #257de0; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
-    --line-2: #dc6a10; --line-3: #007f61; --line-4: #7b2d9b;
-}
+/* What only Herrick.Dev has. The rest of its look is in herrick.css. */
+
+:root { --line-2: #dc6a10; --line-3: #007f61; --line-4: #7b2d9b; }
 
 @media (prefers-color-scheme: dark) {
-    :root {
-        color-scheme: dark;
-        --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
-        --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
-        --accent: #338ced;
-        --line-2: #e9763a; --line-3: #0db28f; --line-4: #9343bc;
-    }
+    :root { --line-2: #e9763a; --line-3: #0db28f; --line-4: #9343bc; }
 }
 
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-a { color: inherit; text-underline-offset: 2px; text-decoration-color: var(--axis); }
-a:hover { text-decoration-color: currentColor; }
-h1 { font-size: 20px; margin: 0 0 4px; }
 h1:focus { outline: none; }
-h2 { font-size: 16px; margin: 0 0 8px; }
-h3 { font-size: 14px; margin: 0 0 8px; }
-p { margin: 0 0 12px; }
 ol, ul { margin: 0 0 12px; padding-left: 20px; }
 li { margin: 4px 0; overflow-wrap: anywhere; }
-code { overflow-wrap: anywhere; }
-.muted { color: var(--ink-2); }
-.small { font-size: 12px; }
 .aside { margin-left: 6px; }
 .logo { width: 1.4em; height: 1.4em; margin-right: .6em; vertical-align: -.35em; fill: currentColor; }
 /* The same edge around every app's icon, as some are as dark or as light as the card. The table would cut off its left side. */
 img.logo { margin-left: 1px; border-radius: 22%; box-shadow: 0 0 0 1px var(--axis); }
 /* On a dark card it's just the logo, without the icon's background. */
 @media (prefers-color-scheme: dark) { source + .logo { margin-left: 0; border-radius: 0; box-shadow: none; } }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }
-main { max-width: 1120px; margin: 0 auto; padding: 20px 24px 48px; }
-header > button { margin-left: auto; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; text-decoration: none; }
-nav { display: flex; gap: 4px; }
-nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--ink-2); }
-nav a:hover { background: var(--wash); }
-nav a.active { color: var(--ink); font-weight: 600; }
 
 .welcome { max-width: 480px; margin: 15vh auto; text-align: center; }
 .welcome h1 { font-size: 28px; line-height: 1.2; margin-bottom: 12px; }
 .welcome p { margin: 0 0 24px; }
 .welcome .button { margin-bottom: 24px; }
 
-.card { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 12px; }
-.card > :last-child, .card fieldset > :last-child { margin-bottom: 0; }
 /* Both columns end at the same height, until something that's opened makes one much longer. */
 .columns { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
 .columns:has(details[open]) { align-items: start; }
@@ -62,33 +29,11 @@ nav a.active { color: var(--ink); font-weight: 600; }
 .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin: 12px 0; }
 .cards .card { margin: 0; text-decoration: none; }
 .cards .card:hover { border-color: var(--axis); }
-.head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
-.head h1, .head h2, .head h3 { margin: 0; }
-.head > :last-child:not(:first-child) { margin-left: auto; }
-.head:has(> .freshness) { flex-wrap: nowrap; }
-.freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
-.banner { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--critical); }
-
-button, .button { display: inline-block; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; white-space: nowrap; }
-button:hover, .button:hover { background: var(--wash); }
-button:disabled { cursor: default; opacity: .6; }
-.icon { flex: none; padding: 6px; border: 0; color: var(--ink-2); background: none; line-height: 0; }
-.icon:hover { color: var(--ink); }
-.icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-/* It turns until what's on its card is back. */
-.icon:disabled { color: var(--accent); opacity: 1; }
-.icon:disabled svg { animation: turn 1s linear infinite; }
-@keyframes turn { to { transform: rotate(1turn); } }
-.primary { color: #ffffff; background: var(--accent); border-color: transparent; }
-.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000000); }
-.danger { border-color: var(--critical); }
-.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 
 /* Only there to turn a form off until the page is connected, as what's typed before that is lost. */
 fieldset { display: contents; }
+.card fieldset > :last-child { margin-bottom: 0; }
 label { display: block; font-weight: 600; margin-bottom: 4px; }
-input, select, textarea { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; width: 100%; max-width: 480px; }
-input:not([type="checkbox"]), select { height: 36px; }
 input[type="number"] { max-width: 140px; }
 input[type="file"] { margin-top: 6px; }
 textarea { display: block; resize: vertical; }
@@ -96,38 +41,22 @@ textarea { display: block; resize: vertical; }
 form p { margin-top: 4px; }
 .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); align-items: end; }
 .fields input, .fields select { max-width: none; }
-.fields .buttons, .alerts .buttons { margin: 0; }
+.fields .buttons { margin: 0; }
 .choices { max-height: 320px; overflow-y: auto; margin: 0 -4px 12px; padding: 0 4px; }
 .choices label { display: flex; align-items: center; gap: 8px; font-weight: 400; margin: 0; padding: 4px 0; }
 .choices input { width: auto; margin: 0; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.state { display: inline-flex; align-items: flex-start; gap: 8px; }
-.badge { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ink); background: var(--axis); }
-.badge.good { color: #ffffff; background: var(--good); }
-.badge.busy { color: #ffffff; background: var(--accent); }
-.badge.warning { color: #0b0b0b; background: var(--warning); }
-.badge.critical { color: #ffffff; background: var(--critical); }
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; color: #0b0b0b; background: var(--warning); }
 .tag.off { color: var(--ink-2); background: var(--wash); }
 
-.alerts { list-style: none; padding: 0; }
-.alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
+.alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .alerts li > :last-child { flex: none; }
 
-.table-wrap { overflow-x: auto; margin-bottom: 12px; }
-table a, .repos a, .runners a { text-decoration: none; }
-table a:hover, .repos a:hover, .runners a:hover { text-decoration: underline; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
-th:last-child, td:last-child { padding-right: 0; }
-tbody tr:last-child > * { border-bottom: 0; }
-thead th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
-tbody th { font-weight: 500; }
+.repos a, .runners a { text-decoration: none; }
+.repos a:hover, .runners a:hover { text-decoration: underline; }
 td.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
 .figures { max-width: 560px; }
-.figures th:not(:first-child), .figures td:not(:first-child), .amount { text-align: right; padding-left: 24px; }
 /* What makes up the amount above it. */
 .part > td { padding-top: 0; color: var(--ink-2); }
 .part > td:first-child { padding-left: 16px; white-space: normal; overflow-wrap: anywhere; }
@@ -141,11 +70,7 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .by-month tbody th { min-width: 100px; }
 .link { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 2px; }
 .link:hover { background: none; text-decoration-color: currentColor; }
-.fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
-.fold:hover { background: none; text-decoration: underline; }
 .part .fold { color: inherit; font-weight: inherit; }
-.fold::before { content: "▸"; display: inline-block; width: 20px; }
-.fold[aria-expanded="true"]::before { content: "▾"; }
 .repos { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); }
 .repos details { margin: 0; border-top: 1px solid var(--grid); }
 .repos summary { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; padding: 8px 0; list-style: none; }
@@ -156,15 +81,8 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .builds { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); padding: 0 0 12px 26px; }
 .cap::first-letter, .cap > .state > :last-child::first-letter { text-transform: uppercase; }
 
-.value { margin-right: 8px; font-size: 28px; font-weight: 600; line-height: 1.3; }
-
-.balances { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-bottom: 12px; }
 .balances .value { font-size: 18px; }
 
-.meter { --fill: var(--accent); height: 8px; margin-bottom: 12px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--fill) 25%, var(--surface)); }
-.meter.warning { --fill: var(--warning); }
-.meter.critical { --fill: var(--critical); }
-.meter > span { display: block; height: 100%; background: var(--fill); }
 /* Down one column, then the other. They line up with those of the repositories below. */
 .runners { columns: 400px 2; column-gap: 32px; margin: 0; padding: 0; list-style: none; }
 .runners li { display: grid; grid-template-columns: 45% 1fr 56px; align-items: center; margin: 0; padding: 7px 0; border-top: 1px solid var(--grid); break-inside: avoid; }
@@ -207,20 +125,13 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .months .column { width: 24px; margin: 2px 0 4px; border-radius: 4px 4px 0 0; background: var(--axis); }
 .months [aria-pressed="true"] .column { background: var(--line); }
 
-details { margin-top: 8px; }
-summary { cursor: pointer; color: var(--ink-2); }
-details > select { width: auto; margin: 8px 0; }
-details > input { width: 240px; margin: 8px 8px 8px 0; }
+/* What finds and arranges a list, above it. */
+details > .buttons { margin: 8px 0; }
+details > .buttons > input { width: 240px; }
 details > .alerts { margin-top: 8px; }
 
 #blazor-error-ui { display: none; position: fixed; inset: auto 0 0; padding: 12px 24px; background: var(--surface); border-top: 2px solid var(--critical); }
 
-@media (prefers-reduced-motion: reduce) {
-    .icon:disabled svg { animation: none; }
-}
-
 @media (max-width: 640px) {
-    header, main { padding-left: 16px; padding-right: 16px; }
-    nav { order: 1; width: 100%; }
     .alerts li { flex-direction: column; align-items: flex-start; }
 }

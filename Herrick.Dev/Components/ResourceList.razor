@@ -20,12 +20,15 @@
     <summary>@(lines.Count == 1 ? Count(lines) : $"All {Count(lines)}")</summary>
     @if (hasGroups)
     {
-        <input type="search" aria-label="Filter" placeholder="Filter by name, group or type" @bind="find" @bind:event="oninput" />
-        <select aria-label="Arrange" @bind="order">
-            <option value="@Order.Group">By resource group</option>
-            <option value="@Order.Use">Least recently used first</option>
-            <option value="@Order.Cost">Most expensive first</option>
-        </select>
+        <div class="buttons">
+            <input type="search" aria-label="Filter" placeholder="Filter by name, group or type" @bind="find" @bind:event="oninput" />
+            <div class="pick-one" role="group" aria-label="Arrange">
+                @foreach (var (way, name, first) in Ways)
+                {
+                    <button type="button" title="@first" aria-pressed="@(order == way ? "true" : "false")" @onclick="() => order = way">@name</button>
+                }
+            </div>
+        </div>
     }
     <div class="table-wrap">
         <table class="resources">
@@ -84,6 +87,12 @@
 
 @code {
     enum Order { Group, Use, Cost }
+
+    static readonly (Order Way, string Name, string First)[] Ways =
+    [
+        (Order.Group, "By group", "Most expensive resource group first"), (Order.Use, "By last use", "Least recently used first"),
+        (Order.Cost, "By cost", "Most expensive first")
+    ];
 
     sealed record Line(Resource Resource, List<Money> ThisMonth, List<Money> LastMonth);
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Herrick.Dev.Providers;
 
@@ -126,7 +127,20 @@ public sealed partial class ServerTests : IAsyncLifetime
     [Fact]
     public async Task StylesAndScriptsAreServed()
     {
-        Assert.Contains("--accent", await http.GetStringAsync($"{app.Url}/app.css"));
+        Assert.Contains("--accent", await http.GetStringAsync($"{app.Url}/herrick.css"));
+        Assert.Contains(".chart", await http.GetStringAsync($"{app.Url}/app.css"));
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync($"{app.Url}/_framework/blazor.web.js")).StatusCode);
     }
+
+    // Only a PC with the code of both apps, in folders next to each other, can compare them.
+    [Fact]
+    public void TheStylesSharedWithHerrickAIAreTheSameThere()
+    {
+        var repository = Path.GetFullPath("../..", ThisFile());
+        var theirs = Path.Combine(repository, "../Herrick.AI/Herrick.AI.Desktop/Dashboard/herrick.css");
+        Assert.SkipUnless(File.Exists(theirs), "Herrick.AI's code isn't in the folder next to this one's.");
+        Assert.Equal(File.ReadAllText(theirs), File.ReadAllText(Path.Combine(repository, "Herrick.Dev/wwwroot/herrick.css")), ignoreLineEndingDifferences: true);
+    }
+
+    static string ThisFile([CallerFilePath] string path = null) => path;
 }

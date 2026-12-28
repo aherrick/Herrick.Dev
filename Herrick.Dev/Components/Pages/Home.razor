@@ -158,7 +158,7 @@ else
                         }
                         @if (Dashboard.Balances.Count > 0)
                         {
-                            <div class="balances">
+                            <div class="side-by-side balances">
                                 @foreach (var line in Dashboard.Balances)
                                 {
                                     <div>
@@ -381,7 +381,7 @@ else
     static string Sum(IEnumerable<Money> amounts) => Amounts(Money.Total(amounts.Where(money => money.Amount != 0)), "–");
 
     RenderFragment Alerts(List<Alert> alerts, bool isMuted) =>
-        @<ul class="alerts">
+        @<ul class="rows alerts">
             @foreach (var alert in alerts)
             {
                 <li>

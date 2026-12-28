@@ -1,0 +1,141 @@
+/* What Herrick.AI and Herrick.Dev both look like, and when to use which part. Each has a copy of this file, so change both: a
+   test in either one fails while they differ. What only one of the two has is in its own styles. */
+
+:root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.10); --wash: rgba(11, 11, 11, 0.05);
+    --accent: #257de0; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+        --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.06);
+        --accent: #338ced;
+    }
+}
+
+/* Text. A page has an h1, a card an h2 and a part of a card an h3. What matters less is .muted, and .small when it's a detail. */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 0 0 8px; }
+p { margin: 0 0 12px; }
+a { color: inherit; text-underline-offset: 2px; text-decoration-color: var(--axis); }
+a:hover { text-decoration-color: currentColor; }
+code { overflow-wrap: anywhere; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The top bar: the logo and the name, the pages, and on the right what counts for the whole page. */
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }
+header > :not(.brand, nav) { margin-left: auto; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; text-decoration: none; }
+nav { display: flex; gap: 4px; }
+nav :is(a, button) { padding: 6px 12px; border: 0; border-radius: 8px; color: var(--ink-2); background: none; text-decoration: none; }
+nav :is(a, button):hover { background: var(--wash); }
+nav [aria-current="page"] { color: var(--ink); font-weight: 600; }
+
+/* Below it the cards, and at the end the version. */
+main { max-width: 1120px; margin: 0 auto; padding: 20px 24px 24px; }
+footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--grid); color: var(--ink-2); font-size: 12px; }
+
+/* A card for each subject. Its .head has the title, then how fresh it is or how to arrange it, and on the right what you can
+   do with it. The number that it's all about is a .value. */
+.card { display: block; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 12px; }
+.card > :last-child { margin-bottom: 0; }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
+.head h1, .head h2, .head h3 { margin: 0; }
+.head > :last-child:not(:first-child) { margin-left: auto; }
+.head:has(> .freshness) { flex-wrap: nowrap; }
+.freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+.value { margin-right: 8px; font-size: 28px; font-weight: 600; line-height: 1.3; }
+.banner { padding: 10px 14px; border-radius: 8px; border: 1px solid var(--critical); }
+
+/* A few things of one kind in a card, as many next to each other as fit. --each is how wide one is at least. */
+.side-by-side { --each: 180px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(var(--each), 100%), 1fr)); margin-bottom: 12px; }
+
+/* A list that isn't a table, with a line above every row. */
+.rows { margin: 0 0 12px; padding: 0; list-style: none; }
+.rows > * { margin: 0; padding: 10px 0; border-top: 1px solid var(--grid); }
+/* The space under the last row is the card's. */
+.card > .rows:last-child { margin-bottom: -10px; }
+
+/* A button's look says what kind it is. One that does something has an outline. The main one of a page is .primary, and one for
+   what can't be undone is .danger. Those to pick one of are joined, in a .pick-one. One that only folds the page is .quiet.
+   What many cards have, such as refresh, is an .icon. A .divider goes between two kinds side by side. */
+button, .button { display: inline-block; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.pick-one { display: flex; background: var(--surface); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); }
+.pick-one > button, .quiet { background: none; border-color: transparent; }
+.pick-one > [aria-pressed="true"] { border-color: var(--ink); font-weight: 600; }
+.quiet { color: var(--ink-2); }
+button:hover, .button:hover { background: var(--wash); }
+button:disabled { cursor: default; opacity: .6; }
+.quiet:hover { color: var(--ink); }
+.primary { color: #ffffff; background: var(--accent); border-color: transparent; }
+.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000000); }
+.danger { border-color: var(--critical); }
+.icon { flex: none; padding: 6px; border: 0; color: var(--ink-2); background: none; line-height: 0; }
+.icon:hover { color: var(--ink); }
+.icon path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* It turns until what's on its card is back. */
+.icon:disabled { color: var(--accent); opacity: 1; }
+.icon:disabled svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.divider { flex: none; width: 1px; height: 18px; background: var(--axis); }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.head .buttons, .rows .buttons { margin: 0; }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--axis); border-radius: 8px; padding: 6px 10px; width: 100%; max-width: 480px; }
+input:not([type="checkbox"]), select { height: 36px; }
+
+/* How something is doing: a .state, which is a .badge with words beside it. It's good, busy while it's at work, a warning when
+   it needs you and critical once it failed. Otherwise it's gray. The badge's sign says it without the color: ✓ … ! ✕ or –. */
+.state { display: inline-flex; align-items: flex-start; gap: 8px; }
+.state > .badge { margin-top: 1px; }
+.badge { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ink); background: var(--axis); }
+.badge.good { color: #ffffff; background: var(--good); }
+.badge.busy { color: #ffffff; background: var(--accent); }
+.badge.warning { color: #0b0b0b; background: var(--warning); }
+.badge.critical { color: #ffffff; background: var(--critical); }
+
+/* What's left of an allowance, so the bar gets shorter with use. It's a warning from a fifth down, and critical once there's
+   nothing left. */
+.meter { --fill: var(--accent); display: block; height: 8px; margin-bottom: 12px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--fill) 25%, var(--surface)); }
+.meter.warning { --fill: var(--warning); }
+.meter.critical { --fill: var(--critical); }
+.meter > span { display: block; height: 100%; border-radius: 4px; background: var(--fill); }
+
+/* A table has small gray headings, and a line under every row but the last. In one of .figures, everything but the first
+   column is on the right, as is an .amount in any other. */
+.table-wrap { overflow-x: auto; margin-bottom: 12px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+table a { text-decoration: none; }
+table a:hover { text-decoration: underline; }
+th, td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--grid); text-align: left; vertical-align: top; white-space: nowrap; }
+th:last-child, td:last-child { padding-right: 0; }
+tbody tr:last-child > * { border-bottom: 0; }
+thead th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
+tbody th { font-weight: 500; }
+.figures th:not(:first-child), .figures td:not(:first-child), .amount { text-align: right; padding-left: 24px; }
+
+/* What's folded away. A part of a card says in gray what it is. In a list, it's the name of the row that opens it, a .fold. */
+details { margin-top: 8px; }
+summary { cursor: pointer; color: var(--ink-2); }
+.fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
+.fold:hover { background: none; text-decoration: underline; }
+.fold::before { content: "▸"; display: inline-block; width: 20px; }
+.fold[aria-expanded="true"]::before, [open] > summary > .fold::before { content: "▾"; }
+
+@media (prefers-reduced-motion: reduce) {
+    .icon:disabled svg { animation: none; }
+}
+
+@media (max-width: 640px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    nav { order: 1; width: 100%; }
+}

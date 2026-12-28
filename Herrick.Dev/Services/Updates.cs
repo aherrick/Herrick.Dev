@@ -1,4 +1,5 @@
 using Velopack;
+using Velopack.Locators;
 using Velopack.Sources;
 
 namespace Herrick.Dev.Services;
@@ -13,12 +14,15 @@ public sealed class Updates
     public const string Repository = "https://github.com/aherrick/Herrick.Dev";
 
     // Reads only the newest release, through GitHub's latest-release link. Velopack's GitHub source reads each of the 10
-    // newest releases, one after another, at about 3 seconds apiece.
-    readonly UpdateManager manager = new(new SimpleWebSource($"{Repository}/releases/latest/download/"));
+    // newest releases, one after another, at about 3 seconds apiece. The tests run the app without Velopack.
+    readonly UpdateManager manager = VelopackLocator.IsCurrentSet ? new(new SimpleWebSource($"{Repository}/releases/latest/download/")) : null;
 
     /// <summary>What updates an installed copy. Null for a copy run from a build.</summary>
-    public UpdateManager Installed => manager.IsInstalled ? manager : null;
+    public UpdateManager Installed => manager is { IsInstalled: true } ? manager : null;
 
     /// <summary>The version running, such as 1.0.2, when installed.</summary>
     public string Version => Installed?.CurrentVersion.ToString();
+
+    /// <summary>The app with its version. A copy run from a build has none.</summary>
+    public string Name => Version is { } running ? $"Herrick.Dev v{running}" : "Herrick.Dev (build)";
 }

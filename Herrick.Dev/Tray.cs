@@ -26,8 +26,8 @@ sealed class Tray : ApplicationContext
         var menu = new ContextMenuStrip();
         // Creating the first control installs the UI thread's context. A download's progress is posted to it.
         ui = SynchronizationContext.Current;
-        // The version running, which opens the project on GitHub. A copy run from a build has none.
-        name = updates.Version is { } running ? $"Herrick.Dev v{running}" : "Herrick.Dev (build)";
+        // Opens the project on GitHub.
+        name = updates.Name;
         menu.Items.Add(name, null, (_, _) => Shell.Open(Updates.Repository));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Open dashboard", null, (_, _) => Shell.Open(options.Url));
