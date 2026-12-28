@@ -56,8 +56,9 @@ public enum ReleaseState
 /// <param name="State">Where the next version is, or the live one when there's no next.</param>
 /// <param name="Detail">What the state alone doesn't say, such as "day 3 of 7".</param>
 /// <param name="Icon">Its address, or null when the store doesn't give one.</param>
+/// <param name="Logo">The icon without its background, or null when it needs that.</param>
 public sealed record AppRelease(string Id, string Name, string Store, string Live, string Next, ReleaseState State,
-    string Detail, string Url, string Icon = null)
+    string Detail, string Url, string Icon = null, string Logo = null)
 {
     /// <summary>Nobody can get it yet, and nothing is on its way.</summary>
     [JsonIgnore]

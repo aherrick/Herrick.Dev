@@ -62,6 +62,13 @@ public sealed class Api(HttpMessageHandler handler, Network network, TimeProvide
         return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
     }
 
+    /// <summary>A file that anyone can get, such as a picture.</summary>
+    public async Task<byte[]> Download(string url, CancellationToken ct)
+    {
+        using var response = await Respond(Request(HttpMethod.Get, url, null), ct);
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
     async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken ct)
     {
         HttpResponseMessage response;

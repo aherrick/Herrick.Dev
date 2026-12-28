@@ -24,6 +24,7 @@ public sealed class AppleTests : IAsyncDisposable
         app.Providers.Answer("/v1/builds?filter[app]=1&sort=-uploadedDate", """
             {"data":[{"attributes":{"iconAssetToken":{"templateUrl":"https://example.mzstatic.com/tides.png/{w}x{h}bb.{f}","width":120,"height":120}}}]}
             """);
+        app.Providers.Answer("example.mzstatic.com", (_, _) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(LogoTests.Icon()) });
         Versions(("1.0", "READY_FOR_DISTRIBUTION"));
     }
 
@@ -133,6 +134,29 @@ public sealed class AppleTests : IAsyncDisposable
             app.Providers.Answer("/v1/builds", builds);
         }
         Assert.Equal(expected, (await Release()).Icon);
+    }
+
+    [Fact]
+    public async Task TheLogoIsCutOutOnceForEveryIcon()
+    {
+        Assert.StartsWith("data:image/png;base64,", (await Release()).Logo);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Single(app.Providers.Requests, url => url.Contains("mzstatic.com"));
+
+        app.Providers.Answer("/v1/builds", """{"data":[{"attributes":{"iconAssetToken":{"templateUrl":"https://example.mzstatic.com/new.png/{w}x{h}bb.{f}"}}}]}""");
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Contains("https://example.mzstatic.com/new.png/512x512bb.png", app.Providers.Requests);
+    }
+
+    [Theory]
+    [InlineData("", HttpStatusCode.NotFound)]
+    [InlineData("not a picture", HttpStatusCode.OK)]
+    public async Task ReleasesDoNotWaitForALogo(string icon, HttpStatusCode status)
+    {
+        app.Providers.Answer("example.mzstatic.com", icon, status);
+        var release = await Release();
+        Assert.Equal(("1.0", null), (release.Live, release.Logo));
+        Assert.NotNull(release.Icon);
     }
 
     [Fact]

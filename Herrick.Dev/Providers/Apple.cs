@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Herrick.Dev.Data;
@@ -7,6 +8,9 @@ namespace Herrick.Dev.Providers;
 /// <summary>App Store versions and reviews, signing certificates and provisioning profiles, from App Store Connect.</summary>
 public sealed class Apple(Api api, TimeProvider time) : Provider
 {
+    // By the icon's address, which is another one once the icon changes.
+    readonly ConcurrentDictionary<string, string> logos = [];
+
     public override string Id => "apple";
 
     public override string Name => "Apple";
@@ -61,33 +65,55 @@ public sealed class Apple(Api api, TimeProvider time) : Provider
         var (id, name) = ((string)app["id"], (string)app["attributes"]["name"]);
         var url = $"https://appstoreconnect.apple.com/apps/{id}/distribution";
         var answer = await Get($"/v1/apps/{id}/appStoreVersions?include=appStoreVersionPhasedRelease&limit=50", access, ct);
-        var icon = await Icon(id, access, ct);
+        var (icon, logo) = await Icon(id, access, ct);
         var platforms = answer["data"].AsArray().GroupBy(version => (string)version["attributes"]["platform"]).ToList();
         if (platforms.Count == 0)
         {
-            return [new(id, name, "App Store", null, null, ReleaseState.None, null, url, icon)];
+            return [new(id, name, "App Store", null, null, ReleaseState.None, null, url, icon, logo)];
         }
-        return [.. platforms.Select(versions => Release(id, name, url, icon, versions, answer["included"]?.AsArray() ?? []))];
+        return [.. platforms.Select(versions => Release(id, name, url, versions, answer["included"]?.AsArray() ?? []) with { Icon = icon, Logo = logo })];
     }
 
     // The one in the newest build, as the App Store only has those of apps that are live. Apple gives an address to fill in
     // the size and format in.
-    async Task<string> Icon(string app, Access access, CancellationToken ct)
+    async Task<(string Icon, string Logo)> Icon(string app, Access access, CancellationToken ct)
     {
         var builds = await Get($"/v1/builds?filter[app]={app}&sort=-uploadedDate&limit=1&fields[builds]=iconAssetToken", access, ct);
-        return builds["data"].AsArray() is [{ } build]
-            ? ((string)build["attributes"]["iconAssetToken"]?["templateUrl"])?.Replace("{w}x{h}", "64x64").Replace("{f}", "png")
-            : null;
+        if (builds["data"].AsArray() is not [{ } build] || (string)build["attributes"]["iconAssetToken"]?["templateUrl"] is not { } address)
+        {
+            return default;
+        }
+        // Apple never makes one larger than it is, so this gives all there is to cut the logo out of.
+        return (At(64), await LogoOf(At(512), ct));
+
+        string At(int size) => address.Replace("{w}x{h}", $"{size}x{size}").Replace("{f}", "png");
     }
 
-    static AppRelease Release(string id, string name, string url, string icon, IGrouping<string, JsonNode> versions, JsonArray included)
+    async Task<string> LogoOf(string icon, CancellationToken ct)
+    {
+        if (logos.TryGetValue(icon, out var logo))
+        {
+            return logo;
+        }
+        try
+        {
+            return logos[icon] = Logo.From(await api.Download(icon, ct));
+        }
+        // The releases matter more, and there's still the icon itself.
+        catch (Exception e) when (e is ProviderException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    static AppRelease Release(string id, string name, string url, IGrouping<string, JsonNode> versions, JsonArray included)
     {
         var newest = versions.OrderByDescending(version => (DateTimeOffset?)version["attributes"]["createdDate"]).ToList();
         var live = newest.Find(version => State(version) is ReleaseState.Live or ReleaseState.Removed);
         // Replaced versions have no state here, and one older than the live version was abandoned.
         var next = newest.TakeWhile(version => version != live).FirstOrDefault(version => State(version) != ReleaseState.None);
         var (state, detail) = next is null ? Rollout(live, included) : (State(next), null);
-        return new(id, name, Store(versions.Key), Version(live), Version(next), state, detail, url, icon);
+        return new(id, name, Store(versions.Key), Version(live), Version(next), state, detail, url);
     }
 
     static string Version(JsonNode version) => (string)version?["attributes"]["versionString"];

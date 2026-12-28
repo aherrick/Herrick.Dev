@@ -34,6 +34,8 @@ code { overflow-wrap: anywhere; }
 .logo { width: 1.4em; height: 1.4em; margin-right: .6em; vertical-align: -.35em; fill: currentColor; }
 /* The same edge around every app's icon, as some are as dark or as light as the card. The table would cut off its left side. */
 img.logo { margin-left: 1px; border-radius: 22%; box-shadow: 0 0 0 1px var(--axis); }
+/* On a dark card it's just the logo, without the icon's background. */
+@media (prefers-color-scheme: dark) { source + .logo { margin-left: 0; border-radius: 0; box-shadow: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }

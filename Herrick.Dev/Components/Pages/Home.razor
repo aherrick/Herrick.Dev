@@ -54,7 +54,13 @@ else
                                                 <th scope="row" title="@app.Name">
                                                     @if (app.Icon is not null)
                                                     {
-                                                        <img class="logo" src="@app.Icon" alt="" />
+                                                        <picture>
+                                                            @if (app.Logo is not null)
+                                                            {
+                                                                <source srcset="@app.Logo" media="(prefers-color-scheme: dark)" />
+                                                            }
+                                                            <img class="logo" src="@app.Icon" alt="" />
+                                                        </picture>
                                                     }
                                                     <Anchor Href="@app.Url">@Short(app.Name)</Anchor>
                                                 </th>
