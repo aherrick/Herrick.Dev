@@ -1,18 +1,18 @@
 @* What was spent by the end of each day, on everything or on the account or service that's picked. This month is drawn against the last, or whichever months are picked. Point at a day to see its amounts. *@
 @using System.Globalization
 
-@if (Dashboard.Spending.Sum(line => line.Charges.Count) > 1)
+@if (accounts.Sum(account => account.Charges.Count) > 1)
 {
     <select class="service" aria-label="Service" @bind="picked" @bind:after="Show">
         <option value="">All services</option>
-        @foreach (var line in Dashboard.Spending.Where(line => line.Charges.Count > 0))
+        @foreach (var account in accounts)
         {
-            <optgroup label="@line.Name">
-                @foreach (var (key, name, _) in ChoicesOf(line))
-                {
-                    <option value="@key">@name</option>
-                }
-            </optgroup>
+            @* Not an optgroup, as that can't be picked itself. *@
+            <option class="account" value="@account.Name">@account.Name</option>
+            @foreach (var charge in account.Charges)
+            {
+                <option value="@Key(account, charge)">&emsp;@charge.Item</option>
+            }
         }
     </select>
 }
@@ -90,7 +90,7 @@
     // Not a cascading one: that would come before the page has taken this away, when there's nothing to draw anymore.
     [Parameter] public Dashboard Dashboard { get; set; }
 
-    // The key of a choice, or empty for everything.
+    // The name of an account, the key of a service, or empty for everything.
     string picked = "";
     // The first day of each month to draw. Null until the user picks: this month and the last.
     HashSet<DateOnly> months;
@@ -101,6 +101,8 @@
     // The amounts with a line across, from zero to the first one that nothing exceeds.
     List<Money> steps = [];
 
+    // X only says what's left.
+    IEnumerable<SpendingLine> accounts => Dashboard.Spending.Where(line => line.Charges.Count > 0);
     MonthByDay thisMonth => trend.Months[^1];
     int today => thisMonth.Days.Count;
 
@@ -108,7 +110,8 @@
 
     void Show()
     {
-        var days = Dashboard.Spending.SelectMany(ChoicesOf).FirstOrDefault(choice => choice.Key == picked).Days;
+        var days = accounts.SelectMany(account => account.Charges.Select(charge => (Key: Key(account, charge), charge.Days)).Prepend((Key: account.Name, account.Days)))
+            .FirstOrDefault(choice => choice.Key == picked).Days;
         // What was picked can be too long ago by now.
         if (days is null)
         {
@@ -140,18 +143,7 @@
         Show();
     }
 
-    // All of an account, when it has several services, and each of them.
-    static IEnumerable<(string Key, string Name, List<(DateOnly Date, Money Amount)> Days)> ChoicesOf(SpendingLine line)
-    {
-        if (line.Charges.Count > 1)
-        {
-            yield return (line.Name, $"All {line.Name}", line.Days);
-        }
-        foreach (var charge in line.Charges)
-        {
-            yield return ($"{line.Name} {charge.Item} {charge.Resource}", charge.Item, charge.Days);
-        }
-    }
+    static string Key(SpendingLine account, Charge charge) => $"{account.Name} {charge.Item} {charge.Resource}";
 
     static string Name(MonthByDay month) => $"{month.Start:MMMM}";
 

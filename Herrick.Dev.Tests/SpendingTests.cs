@@ -77,7 +77,7 @@ public sealed class SpendingTests : IAsyncDisposable
         // At first it's all of them, in this month and the last.
         await app.Start();
         var home = await app.Read("/");
-        Assert.Contains("All services All Bright Data SERP API Web Unlocker $0 $2 $4", home);
+        Assert.Contains("All services Bright Data SERP API Web Unlocker $0 $2 $4", home);
         Assert.Contains("December 15: $3.00 November 15: $4.00 November 16: $4.00", home);
         Assert.Contains("November 30: $4.00 Sep $3.00 Oct $0.00 Nov $4.00 Dec $3.00", home);
     }

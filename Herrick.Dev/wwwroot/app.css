@@ -32,7 +32,8 @@ code { overflow-wrap: anywhere; }
 .small { font-size: 12px; }
 .aside { margin-left: 6px; }
 .logo { width: 1.4em; height: 1.4em; margin-right: .6em; vertical-align: -.35em; fill: currentColor; }
-img.logo { border-radius: 22%; }
+/* The same edge around every app's icon, as some are as dark or as light as the card. The table would cut off its left side. */
+img.logo { margin-left: 1px; border-radius: 22%; box-shadow: 0 0 0 1px var(--axis); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; max-width: 1120px; margin: 0 auto; padding: 16px 24px 0; }
@@ -171,6 +172,7 @@ tr:has(+ .part) > * { border-bottom: 0; }
 .bar.rest > span { background: var(--axis); }
 
 .service { width: auto; max-width: 100%; field-sizing: content; }
+.service .account { font-weight: 600; }
 /* A color for each month, by how long ago it is. Any two can be told apart, also when color blind. */
 .ago-0 { --line: var(--accent); }
 .ago-1 { --line: color-mix(in srgb, var(--ink-2) 70%, var(--surface)); }
