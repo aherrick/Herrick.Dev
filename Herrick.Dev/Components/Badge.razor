@@ -2,7 +2,7 @@
 <span class="state"><span class="badge @Kind" aria-hidden="true">@icon</span><span>@ChildContent</span></span>
 
 @code {
-    /// <summary>good, busy, warning, critical or off.</summary>
+    /// <summary>good, busy, warning, critical, info or off.</summary>
     [Parameter, EditorRequired] public string Kind { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; }
 
@@ -12,6 +12,7 @@
         "busy" => "…",
         "warning" => "!",
         "critical" => "✕",
+        "info" => "i",
         _ => "–"
     };
 }

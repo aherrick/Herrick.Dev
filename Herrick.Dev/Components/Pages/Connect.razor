@@ -27,7 +27,7 @@
 @if (account is null)
 {
     <section class="card">
-        <h2>What you need</h2>
+        <h2><Icon Name="checklist" />What you need</h2>
         <div class="table-wrap">
             <table>
                 <thead><tr><th scope="col">To see</th><th scope="col">Your account needs</th></tr></thead>
@@ -64,7 +64,7 @@
     <section class="card">
         <form @onsubmit="Submit">
             <fieldset disabled="@(!RendererInfo.IsInteractive)">
-                <h2>@(provider.SignsIn ? $"Use the {provider.Tool.Name}'s sign-in" : "Enter it here")</h2>
+                <h2><Icon Name="key" />@(provider.SignsIn ? $"Use the {provider.Tool.Name}'s sign-in" : "Enter it here")</h2>
                 @foreach (var field in provider.Fields)
                 {
                     <FieldInput Field="field" @bind-Value="values[field.Key]" IsRequired="IsRequired(field)">
@@ -88,7 +88,7 @@
 else
 {
     <section class="card">
-        <h2>@account.Name</h2>
+        <h2><Icon Name="person" />@account.Name</h2>
         @if (provider.Choices is not null)
         {
             <ChoiceList Provider="provider" Choices="account.Choices" Tracked="access.Tracked" TrackedChanged="Choose" />

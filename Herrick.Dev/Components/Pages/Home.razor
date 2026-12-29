@@ -25,7 +25,7 @@ else
             <div>
                 @if (Has(Section.Apps))
                 {
-                    <Panel Title="Apps" Section="Section.Apps">
+                    <Panel Title="Apps" Icon="grid" Section="Section.Apps">
                         @if (Dashboard.Apps.Count > 0)
                         {
                             <div class="table-wrap">
@@ -90,7 +90,7 @@ else
                 }
                 @if (Has(Section.Websites))
                 {
-                    <Panel Title="Websites" Section="Section.Websites">
+                    <Panel Title="Websites" Icon="globe" Section="Section.Websites">
                         @if (Dashboard.Sites.Count > 0)
                         {
                             <div class="table-wrap">
@@ -127,7 +127,7 @@ else
             <div>
                 @if (Has(Section.Spending))
                 {
-                    <Panel Title="Spending" Section="Section.Spending">
+                    <Panel Title="Spending" Icon="credit-card" Section="Section.Spending">
                         <p>
                             <span class="value">@Amounts(Dashboard.Total)</span>
                             <span class="muted">@month</span>
@@ -254,7 +254,7 @@ else
                 }
                 @if (Has(Section.Renewals))
                 {
-                    <Panel Title="Renewals" Section="Section.Renewals">
+                    <Panel Title="Renewals" Icon="calendar" Section="Section.Renewals">
                         @if (soon.Count > 0)
                         {
                             @Table(soon)
@@ -274,14 +274,14 @@ else
 
     @if (Dashboard.Minutes is { } minutes)
     {
-        <Panel Title="@($"{minutes.Feed.Provider.Name} Actions minutes")" Section="minutes.Feed.Source.Section" Account="minutes.Feed.Connection">
+        <Panel Title="@($"{minutes.Feed.Provider.Name} Actions minutes")" Icon="clock" Section="minutes.Feed.Source.Section" Account="minutes.Feed.Connection">
             <MinutesMeter Minutes="minutes.Item" />
         </Panel>
     }
 
     @foreach (var feed in Dashboard.FeedsFor(Section.GitHub))
     {
-        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.GitHub" Account="feed.Connection" Hints="[LastPush]">
+        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Icon="@feed.Provider.Id" Section="Section.GitHub" Account="feed.Connection" Hints="[LastPush]">
             @if (Dashboard.Repos.Count > 0)
             {
                 <RepoList Repos="Dashboard.Repos" />
@@ -291,7 +291,7 @@ else
 
     @foreach (var feed in Dashboard.FeedsFor(Section.Resources))
     {
-        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Section="Section.Resources" Account="feed.Connection">
+        <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Icon="@feed.Provider.Id" Section="Section.Resources" Account="feed.Connection">
             @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
             {
                 <ResourceList Resources="resources" Charges="@(Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)?.Charges ?? [])" />

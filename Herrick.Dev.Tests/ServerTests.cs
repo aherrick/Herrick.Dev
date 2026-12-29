@@ -87,6 +87,25 @@ public sealed partial class ServerTests : IAsyncLifetime
         Assert.All(app.Get<IEnumerable<Provider>>(), provider => Assert.Contains($"<symbol id=\"{provider.Id}\"", logos));
     }
 
+    [GeneratedRegex("<symbol id=\"([^\"]*)\"")]
+    private static partial Regex Drawn();
+
+    [GeneratedRegex("(?:<Icon Name=|\\bIcon=|\\bicon: )\"([^\"@]+)\"")]
+    private static partial Regex Used();
+
+    // In the code, as no page has every card.
+    [Fact]
+    public async Task EveryCardHasAnIcon()
+    {
+        var folder = Path.GetFullPath("../../Herrick.Dev/Components", ThisFile());
+        var pages = Directory.GetFiles(folder, "*.razor", SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
+        Assert.All(pages, page => Assert.DoesNotMatch("<h2(?!><(Icon|Badge) )", page));
+        var drawn = Drawn().Matches(await http.GetStringAsync($"{app.Url}/icons.svg")).Select(icon => icon.Groups[1].Value);
+        var used = pages.SelectMany(page => Used().Matches(page)).Select(icon => icon.Groups[1].Value);
+        var logos = app.Get<IEnumerable<Provider>>().Select(provider => provider.Id);
+        Assert.Equal(drawn.Except(logos).Order(), used.Distinct().Order());
+    }
+
     [Fact]
     public async Task EveryPageOpensAndNoneGivesAwayAKey()
     {

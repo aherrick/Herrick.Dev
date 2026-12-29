@@ -46,7 +46,7 @@
 else
 {
     <section class="card">
-        <h2>Sync status</h2>
+        <h2><Icon Name="pulse" />Sync status</h2>
         <div class="table-wrap">
             <table>
                 <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Updated</th><th scope="col">Next check</th></tr></thead>
@@ -91,7 +91,7 @@ else
     @if (canChoose)
     {
         <section class="card">
-            <h2 class="cap">@provider.Choices</h2>
+            <h2><Icon Name="checklist" /><span class="cap">@provider.Choices</span></h2>
             @if (choices is not null)
             {
                 <ChoiceList Provider="provider" Choices="choices" @bind-Tracked="tracked" />
@@ -113,7 +113,7 @@ else
     @if (values.Count > 0)
     {
         <section class="card">
-            <h2>Settings</h2>
+            <h2><Icon Name="sliders" />Settings</h2>
             <form @onsubmit="Change">
                 <fieldset disabled="@(!RendererInfo.IsInteractive)">
                     @foreach (var field in provider.Fields.Where(field => field.IsSetting))
@@ -129,7 +129,7 @@ else
     @if (Array.Exists(provider.Sources, source => source.Id == Source.Balance))
     {
         <section class="card">
-            <h2>Low balance</h2>
+            <h2><Icon Name="wallet" />Low balance</h2>
             <form @onsubmit="() => Connections.WarnBelow(Id, lowBalance, default)">
                 <fieldset disabled="@(!RendererInfo.IsInteractive)">
                     <label for="low">Warn me when it falls below</label>
@@ -150,7 +150,7 @@ else
     @if (provider.SourcesFor(connection.Settings).Any(source => source.Section == Section.Spending))
     {
         <section class="card">
-            <h2>Budget</h2>
+            <h2><Icon Name="credit-card" />Budget</h2>
             <form @onsubmit="() => Connections.WarnAbove(Id, budget, default)">
                 <fieldset disabled="@(!RendererInfo.IsInteractive)">
                     <label for="budget">Warn me when a month costs more than</label>
@@ -162,10 +162,10 @@ else
         </section>
     }
 
-    @Causes("Warnings", "What can need your attention", "Warning", Dashboard.WarningsOf(connection))
+    @Causes("Warnings", icon: "alert", "What can need your attention", "Warning", Dashboard.WarningsOf(connection))
     @if (Dashboard.InfoOf(connection) is { Count: > 0 } info)
     {
-        @Causes("Info", "What you may want to know", "Info", info)
+        @Causes("Info", icon: "info", "What you may want to know", "Info", info)
     }
 }
 
@@ -219,9 +219,9 @@ else
         }
     }
 
-    static RenderFragment Causes(string title, string what, string heading, List<Cause> causes) =>
+    static RenderFragment Causes(string title, string icon, string what, string heading, List<Cause> causes) =>
         @<section class="card">
-            <h2>@title</h2>
+            <h2><Icon Name="@icon" />@title</h2>
             <p class="muted">@what, and when it shows again after you dismiss it.</p>
             <div class="table-wrap">
                 <table>

@@ -291,9 +291,9 @@ public sealed partial class InfoTests : IAsyncDisposable
         await Connect(new Thread(1, "author", "PullRequest", "pulls", "2026-12-14T21:12:00Z"), new Thread(2, "mention"));
         await app.Start();
         var home = await app.Read("/");
-        Assert.Contains("Needs attention ! GitHub needs your OK to show what you pay. Builds and notifications are current. "
+        Assert.Contains("! Needs attention GitHub needs your OK to show what you pay. Builds and notifications are current. "
             + "You get a code to enter on GitHub's page, just once. Allow it on GitHub Dismiss "
-            + "Info Dismiss all Title 3 linus commented on this issue in ada/tides. Last activity 9:52 AM. Open issue Dismiss "
+            + "i Info Dismiss all Title 3 linus commented on this issue in ada/tides. Last activity 9:52 AM. Open issue Dismiss "
             + "Title 2 You were mentioned in grace/tool. Last activity 9:40 AM. Open issue Dismiss "
             + "Title 1 Your pull request in grace/tool. Last activity yesterday, 4:12 PM. Open pull request Dismiss", home);
         using var http = new HttpClient();

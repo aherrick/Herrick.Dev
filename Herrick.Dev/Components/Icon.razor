@@ -1,0 +1,7 @@
+@* What a card is about, before its title. That says it too, so a screen reader can skip this. *@
+<svg aria-hidden="true"><use href="@($"{Assets["icons.svg"]}#{Name}")" /></svg>
+
+@code {
+    /// <summary>Its ID in icons.svg, which for a logo is the provider's.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; }
+}

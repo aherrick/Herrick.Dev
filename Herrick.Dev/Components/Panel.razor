@@ -4,7 +4,7 @@
 
 <section class="card">
     <div class="head">
-        <h2>@Title</h2>
+        <h2><Icon Name="@Icon" />@Title</h2>
         <span class="freshness">
             @if (synced.Count > 0)
             {
@@ -33,6 +33,8 @@
 @code {
     [CascadingParameter] public Dashboard Dashboard { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; }
+    /// <summary>The icon before its title, by its ID in icons.svg.</summary>
+    [Parameter, EditorRequired] public string Icon { get; set; }
     [Parameter, EditorRequired] public Section Section { get; set; }
     /// <summary>The account it's about, or null when it brings together what several have.</summary>
     [Parameter] public Connection Account { get; set; }

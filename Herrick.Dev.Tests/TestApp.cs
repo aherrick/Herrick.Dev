@@ -107,11 +107,20 @@ public sealed partial class TestApp : IAsyncDisposable
     [GeneratedRegex("<[^>]*>|\\s+")]
     private static partial Regex Markup();
 
-    /// <summary>What a page says, without its markup, once the app has started.</summary>
+    [GeneratedRegex("<use href=\"([^#\"]*)#([^\"]*)\"")]
+    private static partial Regex Icons();
+
+    /// <summary>What a page says, without its markup, once the app has started. All of its icons have to exist.</summary>
     public async Task<string> Read(string page)
     {
-        using var http = new HttpClient();
-        var text = Markup().Replace(WebUtility.HtmlDecode(await http.GetStringAsync(Url + page)), " ");
+        using var http = new HttpClient { BaseAddress = new(Url) };
+        var html = await http.GetStringAsync(page);
+        foreach (var file in Icons().Matches(html).GroupBy(icon => icon.Groups[1].Value, icon => icon.Groups[2].Value))
+        {
+            var drawn = await http.GetStringAsync(file.Key);
+            Assert.All(file, icon => Assert.Contains($"<symbol id=\"{icon}\"", drawn));
+        }
+        var text = Markup().Replace(WebUtility.HtmlDecode(html), " ");
         return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
