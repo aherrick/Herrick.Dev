@@ -39,7 +39,10 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
         List<Alert> alerts = [.. refusals.Values.Select(refusal => refusal.Alert)];
         if (settings.Problem is { } problem)
         {
-            alerts.Add(new(true, problem, "Until it's fixed, what it said before still counts.", null, null));
+            alerts.Add(new(true, problem, "Until it's fixed, what it said before still counts.", null, null)
+            {
+                Again = "the next time something's wrong with the file"
+            });
         }
         if (!alerts.SequenceEqual(Alerts))
         {
@@ -71,8 +74,8 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
             }
             catch (ProviderException e)
             {
-                // Only an outage passes by itself.
-                refusals[provider.Id] = new(mark, Refused(provider, connection, e),
+                // Only an outage passes by itself. Other settings that don't work either are something new.
+                refusals[provider.Id] = new(mark, Refused(provider, connection, e) with { Key = $"{provider.Name} {mark}" },
                     e.Problem is Problem.Temporary or Problem.Offline ? time.GetUtcNow() + (e.RetryAfter ?? Pause) : DateTimeOffset.MaxValue);
                 return;
             }
@@ -83,9 +86,10 @@ public sealed class ConnectionService(IDbContextFactory<AppDb> databases, IEnume
     static Alert Refused(Provider provider, Connection connection, ProviderException reason)
     {
         var detail = reason.Problem == Problem.SignIn ? $"{provider.Rejected} {reason.Message}" : reason.Message;
+        var again = "if you change the settings and they still don't work";
         return connection is null
-            ? new(false, $"{provider.Name} isn't connected yet.", detail, $"Connect {provider.Name}", $"/connections/add/{provider.Id}")
-            : new(true, $"{provider.Name} isn't connected with its new settings yet.", detail, provider.Replace, $"/connections/{connection.Id}/reconnect");
+            ? new(false, $"{provider.Name} isn't connected yet.", detail, $"Connect {provider.Name}", $"/connections/add/{provider.Id}") { Again = again }
+            : new(true, $"{provider.Name} isn't connected with its new settings yet.", detail, provider.Replace, $"/connections/{connection.Id}/reconnect") { Again = again };
     }
 
     async Task Connect(Provider provider, Dictionary<string, string> values, CancellationToken ct)

@@ -186,22 +186,45 @@ public sealed class GitHubTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AMutedFailureStaysMutedUntilTheWorkflowPasses()
+    public async Task ADismissedFailureIsGoneUntilTheWorkflowFailsAgain()
     {
         workflows.Add(("Release", "FAILURE"));
-        await app.Get<DashboardService>().Mute(Assert.Single((await Connect()).Alerts), true);
-        // It runs again, is cancelled, and then fails once more.
-        foreach (var conclusion in (string[])[null, "CANCELLED", "FAILURE"])
+        ended = ["2026-12-15T14:05:00Z"];
+        await Connect();
+        await app.Start();
+        Assert.Contains("Needs attention ! Release failed in ada/repo-1. Its latest run on main was 9:05 AM. "
+            + "This goes away when it passes, or after a week. Run again Open build Dismiss", await app.Read("/"));
+        using var http = new HttpClient();
+        Assert.Contains("title=\"Shows again the next time it fails.\"", await http.GetStringAsync(app.Url));
+        await app.Get<DashboardService>().Dismiss(Assert.Single((await app.Dashboard()).Alerts));
+        // It still shows with the repository.
+        var page = await app.Read("/");
+        Assert.DoesNotContain("attention", page);
+        Assert.Contains("Release failed", page);
+
+        // Nothing changes at first, then it runs again and is cancelled.
+        foreach (var conclusion in (string[])["FAILURE", null, "CANCELLED"])
         {
             workflows[1] = ("Release", conclusion);
             Assert.Empty((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts);
         }
-        Assert.Equal("Release failed in ada/repo-1.", Assert.Single((await app.Dashboard()).Muted).Title);
-
-        workflows[1] = ("Release", "SUCCESS");
-        Assert.Empty((await app.SyncAfter(TimeSpan.FromMinutes(5))).Muted);
         workflows[1] = ("Release", "FAILURE");
+        ended = ["2026-12-15T15:14:00Z"];
         Assert.Equal("Release failed in ada/repo-1.", Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts).Title);
+    }
+
+    [Fact]
+    public async Task EachFailureIsToldOnce()
+    {
+        workflows[0] = ("CI", "FAILURE");
+        ended = ["2026-12-15T14:05:00Z"];
+        List<string> News(Dashboard dashboard) => [.. app.Get<News>().Take(dashboard.Alerts).Select(alert => alert.Title)];
+        Assert.Equal(["CI failed in ada/repo-1."], News(await Connect()));
+        Assert.Empty(News(await app.SyncAfter(TimeSpan.FromMinutes(5))));
+        // The next one failed before the app saw it run.
+        ended = ["2026-12-15T15:09:00Z"];
+        Assert.Equal(["CI failed in ada/repo-1."], News(await app.SyncAfter(TimeSpan.FromMinutes(5))));
+        Assert.Empty(News(await app.SyncAfter(TimeSpan.FromMinutes(5))));
     }
 
     [Fact]

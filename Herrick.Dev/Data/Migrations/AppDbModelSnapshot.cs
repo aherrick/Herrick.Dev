@@ -122,14 +122,14 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.ToTable("DailyCosts");
             });
 
-        modelBuilder.Entity("Herrick.Dev.Data.MutedAlert", b =>
+        modelBuilder.Entity("Herrick.Dev.Data.DismissedAlert", b =>
             {
                 b.Property<string>("Key")
                     .HasColumnType("TEXT");
 
                 b.HasKey("Key");
 
-                b.ToTable("MutedAlerts");
+                b.ToTable("DismissedAlerts");
             });
 
         modelBuilder.Entity("Herrick.Dev.Data.ReleaseChange", b =>

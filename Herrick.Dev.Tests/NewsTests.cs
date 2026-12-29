@@ -1,6 +1,10 @@
 using System.Net;
 using System.Security.Cryptography;
+using Herrick.Dev.Data;
 using Herrick.Dev.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Herrick.Dev.Tests;
 
@@ -25,6 +29,8 @@ public sealed class NewsTests : IAsyncDisposable
     }
 
     void Credits(decimal left) => app.Providers.Answer("/2/usage/credits", $$$"""{"data":{"total_balance":{{{left}}}}}""");
+
+    void Refuse() => app.Providers.Answer("/2/usage/credits", """{"detail":"Not in your plan"}""", HttpStatusCode.Forbidden);
 
     Task ConnectX()
     {
@@ -71,35 +77,27 @@ public sealed class NewsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task WhatIsMutedStaysOutOfTheWayUntilItGoesAwayOrIsUnmuted()
+    public async Task WhatIsDismissedIsGoneUntilItHappensAgain()
     {
         await ConnectX();
         Credits(4);
         await NewsAfter(TimeSpan.FromHours(1));
+        await app.Start();
+        Assert.Contains("Needs attention ! X has $4.00 left. That's under your $5.00 warning. Its requests stop when it runs out. Add funds Dismiss",
+            await app.Read("/"));
         var alert = Assert.Single((await app.Dashboard()).Alerts);
-        await app.Get<DashboardService>().Mute(alert, true);
+        await app.Get<DashboardService>().Dismiss(alert);
         // A second click changes nothing.
-        await app.Get<DashboardService>().Mute(alert, true);
-        var dashboard = await app.Dashboard();
-        Assert.Empty(dashboard.Alerts);
-        Assert.Equal("X has $4.00 left.", Assert.Single(dashboard.Muted).Title);
+        await app.Get<DashboardService>().Dismiss(alert);
+        Assert.Empty((await app.Dashboard()).Alerts);
+        Assert.DoesNotContain("attention", await app.Read("/"));
 
-        // It's about the balance, whatever that is.
+        // It's still low, whatever the amount.
         await app.Restart();
         Credits(3);
-        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
-        Assert.Equal("X has $3.00 left.", Assert.Single((await app.Dashboard()).Muted).Title);
-        await app.Start();
-        Assert.Contains("Nothing needs attention 1 muted until it goes away ! X has $3.00 left. That's under your $5.00 warning.", await app.Read("/"));
-
-        await app.Get<DashboardService>().Mute(alert, false);
-        Assert.Empty((await app.Dashboard()).Muted);
-        Assert.Equal(["X has $3.00 left."], await NewsAfter(TimeSpan.Zero));
-        Assert.Contains("Needs attention ! X has $3.00 left.", await app.Read("/"));
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
 
         // Once there was enough again, running low is new.
-        await app.Get<DashboardService>().Mute(alert, true);
-        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
         Credits(25);
         Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
         Credits(2);
@@ -107,29 +105,98 @@ public sealed class NewsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AMuteOutlastsBeingOffline()
+    public async Task WhatIsDismissedStaysGoneAfterBeingOffline()
     {
         await ConnectX();
-        void Refuse() => app.Providers.Answer("/2/usage/credits", """{"detail":"Not in your plan"}""", HttpStatusCode.Forbidden);
         Refuse();
-        await app.Get<DashboardService>().Mute(Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts), true);
+        await app.Get<DashboardService>().Dismiss((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
         app.Providers.IsOffline = true;
         Assert.Equal("This PC is offline.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
         app.Providers.IsOffline = false;
-        Assert.Empty(await NewsAfter(TimeSpan.FromHours(1)));
-        Assert.Equal("X balance last updated 10:00 AM.", Assert.Single((await app.Dashboard()).Muted).Title);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
 
         Credits(20);
-        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Muted);
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
         Refuse();
         Assert.Equal(["X balance last updated 2:00 PM."], await NewsAfter(TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public async Task EverythingCanBeDismissedAtOnce()
+    {
+        await ConnectX();
+        Credits(4);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await app.Start();
+        // One doesn't need it.
+        Assert.DoesNotContain("Dismiss all", await app.Read("/"));
+        app.Providers.IsOffline = true;
+        var alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
+        Assert.Contains("Needs attention Dismiss all ! This PC is offline. Showing what was last saved. Checks carry on once it's back. "
+            + "Retry now Dismiss ! X has $4.00 left.", await app.Read("/"));
+        await app.Get<DashboardService>().Dismiss(alerts);
+        Assert.DoesNotContain("attention", await app.Read("/"));
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+
+        // The balance was low all along, but being offline again is new.
+        app.Providers.IsOffline = false;
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        app.Providers.IsOffline = true;
+        Assert.Equal("This PC is offline.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
+    }
+
+    [Fact]
+    public async Task ABalanceThatStopsIsNewAfterItsLowAmountWasDismissed()
+    {
+        await ConnectX();
+        Credits(4);
+        await app.Get<DashboardService>().Dismiss((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        Refuse();
+        Assert.Equal(["X balance last updated 11:00 AM."], await NewsAfter(TimeSpan.FromHours(1)));
+    }
+
+    [Fact]
+    public async Task EachOutageIsNewWhateverElseIsWrong()
+    {
+        app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
+        app.Providers.Answer("/customer/balance", """{"balance":50}""");
+        // This one never works.
+        app.Providers.Answer("/costs/export/json", "", HttpStatusCode.Forbidden);
+        await app.Connect("brightdata", new() { Secrets = new() { ["ApiKey"] = "bright-key" } });
+        await app.Get<DashboardService>().Dismiss((await app.Dashboard()).Alerts);
+        for (var outage = 1; outage <= 2; outage++)
+        {
+            app.Providers.Answer("/customer/balance", "", HttpStatusCode.BadGateway);
+            Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+            var alerts = (await app.SyncAfter(TimeSpan.FromMinutes(1))).Alerts;
+            Assert.Equal("Bright Data is temporarily unavailable.", Assert.Single(alerts).Title);
+            await app.Get<DashboardService>().Dismiss(alerts);
+            Assert.Empty((await app.SyncAfter(TimeSpan.FromMinutes(2))).Alerts);
+            app.Providers.Answer("/customer/balance", """{"balance":50}""");
+            Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        }
+    }
+
+    [Fact]
+    public async Task WhatWasMutedBeforeAnUpdateIsDismissed()
+    {
+        await ConnectX();
+        Refuse();
+        await app.Get<DashboardService>().Dismiss((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        await using (var db = await app.Get<IDbContextFactory<AppDb>>().CreateDbContextAsync())
+        {
+            // As 1.0.29 left it.
+            await db.GetService<IMigrator>().MigrateAsync("20261227143557_Muted");
+        }
+        await app.Restart();
+        Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
     }
 
     [Fact]
     public async Task ASourceThatStoppedIsToldOnce()
     {
         await ConnectX();
-        app.Providers.Answer("/2/usage/credits", """{"detail":"Not in your plan"}""", HttpStatusCode.Forbidden);
+        Refuse();
         Assert.Equal(["X balance last updated yesterday, 10:00 AM."], await NewsOver(5));
     }
 

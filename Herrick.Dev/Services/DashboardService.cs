@@ -24,28 +24,29 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             await db.ReleaseChanges.AsNoTracking().Where(r => db.Connections.Any(c => c.Id == r.ConnectionId && c.DisconnectedAt == null))
                 .OrderByDescending(r => r.At).Take(ReleasesShown).ToListAsync(),
             connections.Alerts,
-            await db.MutedAlerts.Select(muted => muted.Key).ToHashSetAsync(),
+            await db.DismissedAlerts.Select(dismissed => dismissed.Key).ToHashSetAsync(),
             clock);
     }
 
-    /// <summary>Keeps an alert out of the way until it goes away or is unmuted.</summary>
-    public async Task Mute(Alert alert, bool isMuted)
+    /// <summary>Takes alerts off the dashboard for good. What happens again after that is new.</summary>
+    public async Task Dismiss(params IEnumerable<Alert> alerts)
     {
         await using var db = await databases.CreateDbContextAsync();
-        // Saying it twice, as with a double click, changes nothing.
-        await (isMuted
-            ? db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO MutedAlerts VALUES ({alert.Key})")
-            : db.MutedAlerts.Where(muted => muted.Key == alert.Key).ExecuteDeleteAsync());
+        foreach (var alert in alerts)
+        {
+            // Saying it twice, as with a double click, changes nothing.
+            await db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO DismissedAlerts VALUES ({alert.Key})");
+        }
         sync.NotifyChanged();
     }
 
-    /// <summary>Unmutes what has gone away, so that it's new if it comes back.</summary>
-    public async Task EndMutes(CancellationToken ct)
+    /// <summary>Forgets what was dismissed and has gone away, so that it's new if it comes back.</summary>
+    public async Task ForgetDismissed(CancellationToken ct)
     {
         await using var db = await databases.CreateDbContextAsync(ct);
-        if (await db.MutedAlerts.AnyAsync(ct) && (await Load()).Over is { Count: > 0 } over)
+        if (await db.DismissedAlerts.AnyAsync(ct) && (await Load()).Over is { Count: > 0 } over)
         {
-            await db.MutedAlerts.Where(muted => over.Contains(muted.Key)).ExecuteDeleteAsync(ct);
+            await db.DismissedAlerts.Where(dismissed => over.Contains(dismissed.Key)).ExecuteDeleteAsync(ct);
         }
     }
 }
