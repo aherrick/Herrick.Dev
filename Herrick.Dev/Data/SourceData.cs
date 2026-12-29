@@ -129,7 +129,8 @@ public sealed record RunnerMinutes(string Repo, string Runner, int Used, string 
 /// <param name="Detail">What the user has to do with it, in a sentence.</param>
 /// <param name="At">When something last happened there.</param>
 /// <param name="Action">What's at the address, to put on a button.</param>
-public sealed record Notice(string Id, string Title, string Detail, DateTimeOffset At, string Action, string Url);
+/// <param name="IsByOthers">Someone else opened it in the user's own repository, where only what other people write is new.</param>
+public sealed record Notice(string Id, string Title, string Detail, DateTimeOffset At, string Action, string Url, bool IsByOthers = false);
 
 /// <summary>Something running in a cloud account.</summary>
 public sealed record Resource(string Name, string Type, string Group, string Location, string Url)

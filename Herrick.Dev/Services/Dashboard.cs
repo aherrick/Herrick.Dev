@@ -275,7 +275,12 @@ public sealed class Dashboard
 
     /// <summary>The same for what's only info.</summary>
     public List<Cause> InfoOf(Connection connection) => FeedsOf(connection).Any(feed => feed.Source.Section == Section.Info)
-        ? [new("Someone mentioned you, assigned you or asked for your review", Again.Notice), new("There's news in a pull request or issue you opened", Again.Notice)]
+        ?
+        [
+            new("Someone mentioned you, assigned you or asked for your review", Again.Notice),
+            new("There's news in a pull request or issue you opened", Again.Notice),
+            new("Someone else opened a pull request or issue in one of your repositories", Again.Comment)
+        ]
         : [];
 
     static IEnumerable<Cause> WarningsOf(Feed feed) => feed.Source.Section switch
@@ -478,6 +483,7 @@ public sealed class Dashboard
     static class Again
     {
         public const string Notice = "the next time something happens there";
+        public const string Comment = "the next time someone else comments on it";
         public const string Build = "the next time it fails";
         public const string Minutes = "when they're used up, or when next month's run low";
         public const string NoMinutes = "when next month's run low";
@@ -523,7 +529,7 @@ public sealed class Dashboard
             IsInfo = true,
             // Whatever happens there next is new.
             Key = $"{row.Feed.Provider.Name} {row.Item.Id} {row.Item.At:O}",
-            Again = Again.Notice
+            Again = row.Item.IsByOthers ? Again.Comment : Again.Notice
         });
 
     // The keys of alerts that aren't there now, but may be again without anything having changed: a source can fail for

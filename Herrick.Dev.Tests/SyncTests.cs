@@ -20,7 +20,7 @@ public sealed partial class SyncTests : IAsyncDisposable
             """);
         app.Providers.Answer("/actions/workflows", """{"workflows":[]}""");
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
-        app.Providers.Answer("/notifications", "[]");
+        app.Providers.AnswerNoNews();
         app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
         app.Providers.Answer("/customer/balance", """{"balance":50}""");
         app.Providers.Answer("/costs/export/json", "{}");

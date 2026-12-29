@@ -194,9 +194,16 @@ public sealed class FakeProviders : HttpMessageHandler
 
     public bool IsOffline { get; set; }
 
-    /// <summary>Answers requests whose address contains this. The latest answer given for an address counts.</summary>
+    /// <summary>Answers requests whose address or question contains this. The latest answer given for one counts.</summary>
     public void Answer(string part, string json, HttpStatusCode status = HttpStatusCode.OK) =>
         Answer(part, (_, _) => Json(json, status));
+
+    /// <summary>GitHub has no notifications, and nobody opened anything in the user's repositories.</summary>
+    public void AnswerNoNews()
+    {
+        Answer("/notifications", "[]");
+        Answer("search(", """{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}""");
+    }
 
     public void Answer(string part, Func<HttpRequestMessage, string, HttpResponseMessage> answer) => answers.Insert(0, (part, answer));
 
@@ -216,7 +223,7 @@ public sealed class FakeProviders : HttpMessageHandler
             throw new HttpRequestException("No such host is known.");
         }
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
-        var (_, answer) = answers.Find(entry => url.Contains(entry.Part));
+        var (_, answer) = answers.Find(entry => url.Contains(entry.Part) || body.Contains(entry.Part));
         return answer?.Invoke(request, body) ?? throw new InvalidOperationException($"The test has no answer for {url}");
     }
 }

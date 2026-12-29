@@ -96,7 +96,7 @@ public sealed class ConnectionTests : IAsyncDisposable
             """);
         app.Providers.Answer("/actions/workflows", """{"workflows":[]}""");
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
-        app.Providers.Answer("/notifications", "[]");
+        app.Providers.AnswerNoNews();
         var (id, connections) = (await app.Connect("github", new()), app.Get<ConnectionService>());
         var choices = await connections.Choices((await app.Dashboard()).Find(id), default);
         Assert.Equal(["ada/site", "ada/app"], choices.Select(choice => choice.Name));

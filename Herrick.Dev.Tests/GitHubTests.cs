@@ -26,7 +26,7 @@ public sealed class GitHubTests : IAsyncDisposable
         app.Providers.Answer("api.github.com/user", (_, _) =>
             FakeProviders.Json(JsonSerializer.Serialize(new { id = 42, login = "ada", plan = plan is null ? null : new { name = plan } })));
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
-        app.Providers.Answer("/notifications", "[]");
+        app.Providers.AnswerNoNews();
         app.Providers.Answer("/actions/workflows", (request, _) =>
         {
             var repository = request.RequestUri.Segments[3].TrimEnd('/');
@@ -36,7 +36,7 @@ public sealed class GitHubTests : IAsyncDisposable
                     .Append(new { node_id = "off", state = "disabled_manually" })
             }));
         });
-        app.Providers.Answer("api.github.com/graphql", (_, body) =>
+        app.Providers.Answer("nodes(ids: $ids)", (_, body) =>
         {
             var ids = JsonNode.Parse(body)["variables"]["ids"].AsArray();
             Assert.InRange(ids.Count, 1, 100);
@@ -278,7 +278,8 @@ public sealed class GitHubTests : IAsyncDisposable
         Repositories(16);
         workflows.AddRange(Enumerable.Range(1, 9).Select(number => ($"Workflow {number}", "SUCCESS")));
         Assert.Equal(Enumerable.Repeat(10, 15), (await Connect()).Repos.Select(row => row.Item.Builds.Count));
-        Assert.Equal(2, app.Providers.Requests.Count(url => url.Contains("/graphql")));
+        // The third asks what other people opened.
+        Assert.Equal(3, app.Providers.Requests.Count(url => url.Contains("/graphql")));
     }
 
     [Fact]
@@ -495,7 +496,8 @@ public sealed class GitHubTests : IAsyncDisposable
             + "Something stopped updating the next time it stops updating "
             + "Info What you may want to know, and when it shows again after you dismiss it. Info Shows again "
             + "Someone mentioned you, assigned you or asked for your review the next time something happens there "
-            + "There's news in a pull request or issue you opened the next time something happens there", await app.Read($"/connections/{id}"));
+            + "There's news in a pull request or issue you opened the next time something happens there "
+            + "Someone else opened a pull request or issue in one of your repositories the next time someone else comments on it", await app.Read($"/connections/{id}"));
         // There was no budget to go over.
         await app.Get<ConnectionService>().WarnAbove(id, 5, default);
         Assert.Contains("A month went over your budget the next time you go over, such as next month", await app.Read($"/connections/{id}"));

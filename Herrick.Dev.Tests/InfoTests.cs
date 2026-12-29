@@ -12,16 +12,34 @@ namespace Herrick.Dev.Tests;
 /// <summary>What the user may want to know though nothing's wrong, which GitHub has. Today is December 15, 2026.</summary>
 public sealed partial class InfoTests : IAsyncDisposable
 {
+    const string Tool = "https://github.com/grace/tool";
+    // The only repository of the user's, who is ada.
+    const string Tides = "https://github.com/ada/tides";
+
     readonly TestApp app = new();
 
-    // What GitHub tells the user, all of it in one repository.
+    // What GitHub tells the user.
     readonly List<Thread> threads = [];
 
-    // The pages of what the user opened.
-    readonly HashSet<string> own = [];
+    // Issues and pull requests. Any others are grace's, and nobody wrote anything there.
+    readonly List<Page> pages = [];
+
+    // How the app last asked for what other people opened.
+    string asked;
 
     /// <param name="Folder">Where GitHub's address for apps has it, or null when it gives none.</param>
-    sealed record Thread(int Id, string Reason, string Type = "Issue", string Folder = "issues", string At = "2026-12-15T14:40:00Z");
+    sealed record Thread(int Id, string Reason, string Type = "Issue", string Folder = "issues", string At = "2026-12-15T14:40:00Z", string Repo = Tool);
+
+    /// <param name="By">Null when their account is gone. A bot's ends with "[bot]".</param>
+    sealed record Page(string Address, string By = "grace", string Closed = null)
+    {
+        public List<Text> Comments { get; } = [];
+
+        public List<Text> Reviews { get; } = [];
+    }
+
+    /// <param name="Sent">When others could see it. Only a review can wait for that.</param>
+    sealed record Text(string By, string At, string Sent = null);
 
     static readonly TimeSpan Later = TimeSpan.FromMinutes(5);
 
@@ -44,26 +62,58 @@ public sealed partial class InfoTests : IAsyncDisposable
                 {
                     title = $"Title {thread.Id}",
                     type = thread.Type,
-                    url = thread.Folder is null ? null : $"https://api.github.com/repos/grace/tool/{thread.Folder}/{thread.Id}"
+                    url = thread.Folder is null ? null : $"{thread.Repo.Replace("github.com", "api.github.com/repos")}/{thread.Folder}/{thread.Id}"
                 },
-                repository = new { full_name = "grace/tool", html_url = "https://github.com/grace/tool" }
+                repository = new { full_name = NameOf(thread.Repo), html_url = thread.Repo }
             })));
         });
-        app.Providers.Answer("api.github.com/graphql", (_, body) =>
+        app.Providers.Answer("resource(", (_, body) =>
         {
             var questions = Question().Matches((string)JsonNode.Parse(body)["query"]);
             Assert.InRange(questions.Count, 1, 100);
-            return FakeProviders.Json(JsonSerializer.Serialize(new
-            {
-                // It has nothing to say about other pages than those of issues and pull requests.
-                data = questions.ToDictionary(question => question.Groups[1].Value, question =>
-                    question.Groups[2].Value is var page && (page.Contains("/issues/") || page.Contains("/pull/")) ? new { viewerDidAuthor = own.Contains(page) } : null)
-            }));
+            // It has nothing to say about other pages than those of issues and pull requests.
+            return Data(questions.ToDictionary(question => question.Groups[1].Value, question =>
+                question.Groups[2].Value is var address && (address.Contains("/issues/") || address.Contains("/pull/")) ? Look(pages.Find(page => page.Address == address) ?? new(address)) : null));
+        });
+        app.Providers.Answer("search(", (_, body) =>
+        {
+            var question = JsonNode.Parse(body);
+            asked = (string)question["query"];
+            Assert.Contains("\"user:@me -author:@me is:open archived:false\", first: 100,", asked);
+            var from = int.Parse((string)question["variables"]["after"] ?? "0");
+            var open = pages.FindAll(page => page.Address.StartsWith(Tides) && page.By != "ada" && page.Closed is null);
+            return Data(new { search = new { pageInfo = new { hasNextPage = open.Count > from + 100, endCursor = $"{from + 100}" }, nodes = open.Skip(from).Take(100).Select(Look) } });
         });
     }
 
     [GeneratedRegex("""(t\d+): resource\(url: "([^"]*)"\)""")]
     private static partial Regex Question();
+
+    static HttpResponseMessage Data(object data) => FakeProviders.Json(JsonSerializer.Serialize(new { data }));
+
+    static string NameOf(string repository) => repository.Replace("https://github.com/", "");
+
+    static object Look(Page page)
+    {
+        var parts = page.Address.Split('/');
+        return new
+        {
+            __typename = parts[^2] == "pull" ? "PullRequest" : "Issue",
+            title = $"Title {parts[^1]}",
+            url = page.Address,
+            viewerDidAuthor = page.By == "ada",
+            author = Writer(page.By),
+            at = "2026-12-15T14:40:00Z",
+            closedAt = page.Closed,
+            repository = new { nameWithOwner = $"{parts[^4]}/{parts[^3]}", owner = new { isViewer = parts[^4] == "ada" } },
+            comments = new { nodes = page.Comments.Select(Look) },
+            reviews = parts[^2] == "pull" ? new { nodes = page.Reviews.Select(Look) } : null
+        };
+    }
+
+    static object Look(Text text) => new { viewerDidAuthor = text.By == "ada", author = Writer(text.By), at = text.Sent ?? text.At };
+
+    static object Writer(string name) => name is null ? null : new { __typename = name.EndsWith("[bot]") ? "Bot" : "User", login = name.Replace("[bot]", "") };
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
@@ -109,20 +159,22 @@ public sealed partial class InfoTests : IAsyncDisposable
     {
         if (opened is not null)
         {
-            own.Add(opened);
+            pages.Add(new(opened, "ada"));
         }
         Assert.Equal(expected, (await Connect(new Thread(7, reason, type, folder))).Info.SingleOrDefault()?.Detail);
     }
 
     [Fact]
-    public async Task WhoOpenedThemIsAskedOnceForAllAndOnlyWhenGitHubDoesNotSay()
+    public async Task WhoOpenedThemIsAskedOnceForAll()
     {
-        await Connect(new Thread(1, "mention"), new Thread(2, "author"));
-        Assert.DoesNotContain(app.Providers.Requests, url => url.Contains("/graphql"));
-        threads.AddRange([new(3, "comment"), new(4, "comment"), new(5, "state_change")]);
-        own.Add("https://github.com/grace/tool/issues/4");
-        Assert.Equal(["Title 1", "Title 2", "Title 4"], Titles((await app.SyncAfter(Later)).Info));
+        await Connect();
+        // What other people opened.
         Assert.Single(app.Providers.Requests, url => url.Contains("/graphql"));
+        app.Providers.Requests.Clear();
+        threads.AddRange([new(1, "mention"), new(2, "author"), new(3, "comment"), new(4, "comment"), new(5, "state_change")]);
+        pages.Add(new($"{Tool}/issues/4", "ada"));
+        Assert.Equal(["Title 1", "Title 2", "Title 4"], Titles((await app.SyncAfter(Later)).Info));
+        Assert.Equal(2, app.Providers.Requests.Count(url => url.Contains("/graphql")));
     }
 
     [Theory]
@@ -131,26 +183,123 @@ public sealed partial class InfoTests : IAsyncDisposable
     [InlineData(120)]
     public async Task AllOfThemAreRead(int count)
     {
-        own.UnionWith(Enumerable.Range(1, count).Select(number => $"https://github.com/grace/tool/issues/{number}"));
+        pages.AddRange(Enumerable.Range(1, count).Select(number => new Page($"{Tool}/issues/{number}", "ada")));
         // One comes in while they're read, so another is on two pages.
         var dashboard = await Connect([.. Enumerable.Range(1, count - 1).Select(number => new Thread(number, number > 2 ? "comment" : "mention")).Prepend(new(1, "mention"))]);
         Assert.Equal(count - 1, dashboard.Info.Count);
+    }
+
+    [Theory]
+    [InlineData("issues", "grace", "grace opened this issue in ada/tides.", "Open issue")]
+    [InlineData("pull", "grace", "grace opened this pull request in ada/tides.", "Open pull request")]
+    [InlineData("issues", null, "Someone opened this issue in ada/tides.", "Open issue")]
+    public async Task WhatOtherPeopleOpenInTheUsersRepositoriesShows(string folder, string by, string detail, string action)
+    {
+        pages.Add(new($"{Tides}/{folder}/7", by));
+        // The user's own answer isn't news.
+        pages[0].Comments.Add(new("ada", "2026-12-15T14:50:00Z"));
+        var dashboard = await Connect();
+        Assert.Empty(dashboard.Alerts);
+        var info = Assert.Single(dashboard.Info);
+        Assert.Equal(("Title 7", $"{detail} Last activity 9:40 AM.", action, pages[0].Address, "the next time someone else comments on it"),
+            (info.Title, info.Detail, info.Action, info.Url, info.Again));
+    }
+
+    [Fact]
+    public async Task WhatBotsOpenThereDoesNot()
+    {
+        pages.AddRange([new($"{Tides}/pull/7", "dependabot[bot]"), new($"{Tides}/pull/8", "renovate[bot]")]);
+        pages[1].Comments.Add(new("grace", "2026-12-15T14:50:00Z"));
+        Assert.Empty((await Connect()).Info);
+    }
+
+    [Theory]
+    [InlineData("grace", "grace commented on this pull request in ada/tides. Last activity 10:02 AM.")]
+    [InlineData("linus", "linus commented on this pull request in ada/tides. Last activity 10:02 AM.")]
+    [InlineData(null, "Someone commented on this pull request in ada/tides. Last activity 10:02 AM.")]
+    [InlineData("ada", null)]
+    [InlineData("vercel[bot]", null)]
+    public async Task OnceDismissedItShowsAgainWhenSomeoneElseWritesThere(string by, string expected)
+    {
+        pages.Add(new($"{Tides}/pull/7"));
+        await app.Get<DashboardService>().Dismiss((await Connect()).Info);
+        Assert.Empty((await app.SyncAfter(Later)).Info);
+        pages[0].Comments.Add(new(by, "2026-12-15T15:02:00Z"));
+        Assert.Equal(expected, (await app.SyncAfter(Later)).Info.SingleOrDefault()?.Detail);
+    }
+
+    [Fact]
+    public async Task AReviewCountsFromWhenItWasSent()
+    {
+        pages.Add(new($"{Tides}/pull/7"));
+        pages[0].Comments.Add(new("linus", "2026-12-15T14:58:00Z"));
+        await app.Get<DashboardService>().Dismiss((await Connect()).Info);
+        // It was begun before that comment.
+        pages[0].Reviews.Add(new("alan", "2026-12-15T14:55:00Z", "2026-12-15T15:03:00Z"));
+        Assert.Equal("alan commented on this pull request in ada/tides. Last activity 10:03 AM.", Assert.Single((await app.SyncAfter(Later)).Info).Detail);
+        Assert.Contains("reviews(last: 100) { nodes { ...Text at: submittedAt } }", asked);
+    }
+
+    [Fact]
+    public async Task ItIsGoneOnceClosedUntilSomeoneElseWritesThere()
+    {
+        pages.Add(new($"{Tides}/issues/7"));
+        // That it's also a mention doesn't make it two things.
+        var dashboard = await Connect(new Thread(7, "mention", Repo: Tides));
+        Assert.Equal("grace opened this issue in ada/tides. Last activity 9:40 AM.", Assert.Single(dashboard.Info).Detail);
+        pages[0] = pages[0] with { Closed = "2026-12-15T15:03:00Z" };
+        Assert.Empty((await app.SyncAfter(Later)).Info);
+
+        pages[0].Comments.Add(new("stale[bot]", "2026-12-15T15:04:00Z"));
+        threads[0] = threads[0] with { At = "2026-12-15T15:04:00Z" };
+        Assert.Empty((await app.SyncAfter(Later)).Info);
+
+        pages[0].Comments.Add(new("grace", "2026-12-15T15:11:00Z"));
+        threads[0] = threads[0] with { At = "2026-12-15T15:11:00Z", Reason = "state_change" };
+        Assert.Equal("grace commented on this issue in ada/tides. Last activity 10:11 AM.", Assert.Single((await app.SyncAfter(Later)).Info).Detail);
+        // The user read it on GitHub.
+        threads.Clear();
+        Assert.Empty((await app.SyncAfter(Later)).Info);
+    }
+
+    [Theory]
+    [InlineData("dependabot[bot]", "mention", "You were mentioned in ada/tides. Last activity 9:40 AM.")]
+    [InlineData("dependabot[bot]", "comment", null)]
+    [InlineData("ada", "comment", "Your issue in ada/tides. Last activity 9:40 AM.")]
+    public async Task WhatNoOtherPersonOpenedThereIsLikeAnywhereElse(string by, string reason, string expected)
+    {
+        pages.Add(new($"{Tides}/issues/7", by));
+        Assert.Equal(expected, (await Connect(new Thread(7, reason, Repo: Tides))).Info.SingleOrDefault()?.Detail);
+    }
+
+    [Theory]
+    // The last page can be full.
+    [InlineData(100)]
+    [InlineData(250)]
+    public async Task EverythingOthersOpenedIsRead(int count)
+    {
+        pages.AddRange(Enumerable.Range(1, count).Select(number => new Page($"{Tides}/issues/{number}")));
+        Assert.Equal(count, (await Connect()).Info.Count);
     }
 
     [Fact]
     public async Task InfoComesAfterWhatNeedsAttentionWithTheNewestFirst()
     {
         app.Providers.Answer("/settings/billing/usage", """{"message":"Not Found"}""", HttpStatusCode.NotFound);
+        pages.Add(new($"{Tides}/issues/3"));
+        pages[0].Comments.Add(new("linus", "2026-12-15T14:52:00Z"));
         await Connect(new Thread(1, "author", "PullRequest", "pulls", "2026-12-14T21:12:00Z"), new Thread(2, "mention"));
         await app.Start();
         var home = await app.Read("/");
         Assert.Contains("Needs attention ! GitHub needs your OK to show what you pay. Builds and notifications are current. "
             + "You get a code to enter on GitHub's page, just once. Allow it on GitHub Dismiss "
-            + "Info Dismiss all Title 2 You were mentioned in grace/tool. Last activity 9:40 AM. Open issue Dismiss "
+            + "Info Dismiss all Title 3 linus commented on this issue in ada/tides. Last activity 9:52 AM. Open issue Dismiss "
+            + "Title 2 You were mentioned in grace/tool. Last activity 9:40 AM. Open issue Dismiss "
             + "Title 1 Your pull request in grace/tool. Last activity yesterday, 4:12 PM. Open pull request Dismiss", home);
         using var http = new HttpClient();
         var page = await http.GetStringAsync(app.Url);
         Assert.Contains("title=\"Shows again the next time something happens there.\"", page);
+        Assert.Contains("title=\"Shows again the next time someone else comments on it.\"", page);
         Assert.Contains("title=\"Each one only shows again when something happens there.\"", page);
     }
 
@@ -199,7 +348,7 @@ public sealed partial class InfoTests : IAsyncDisposable
         Assert.Equal("1 new GitHub notification: Title 2", News(await app.SyncAfter(Later)));
         // What needs attention is told along with it.
         app.Providers.Answer("/settings/billing/usage", """{"message":"Not Found"}""", HttpStatusCode.NotFound);
-        threads.Add(new(3, "mention"));
+        pages.Add(new($"{Tides}/pull/3"));
         Assert.Equal("1 thing needs attention, 1 new GitHub notification: GitHub needs your OK to show what you pay. Title 3",
             News(await app.SyncAfter(TimeSpan.FromHours(1))));
         Assert.Equal(": ", News(await app.SyncAfter(Later)));

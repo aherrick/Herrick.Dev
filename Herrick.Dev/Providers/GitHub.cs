@@ -9,7 +9,8 @@ namespace Herrick.Dev.Providers;
 
 /// <summary>
 /// The most recently pushed repositories with the latest GitHub Actions run of each workflow, the notifications that are
-/// about the user, and what GitHub charges, read with the GitHub CLI's sign-in.
+/// about the user, what other people opened in the user's repositories, and what GitHub charges, read with the GitHub CLI's
+/// sign-in.
 /// </summary>
 public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provider
 {
@@ -42,11 +43,33 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         }
         """;
 
+    // An issue or pull request, with who wrote what there. A review counts from when it was sent: nobody else sees it before,
+    // and it can take its writer a while.
+    const string Page = """
+        fragment Page on RepositoryNode {
+          ... on Issue { ...Text at: createdAt closedAt title url repository { ...Place } comments(last: 100) { nodes { ...Text at: createdAt } } }
+          ... on PullRequest { ...Text at: createdAt closedAt title url repository { ...Place } comments(last: 100) { nodes { ...Text at: createdAt } } reviews(last: 100) { nodes { ...Text at: submittedAt } } }
+        }
+        fragment Text on Comment { __typename viewerDidAuthor author { __typename login } }
+        fragment Place on Repository { nameWithOwner owner { ... on User { isViewer } } }
+        """;
+
+    // GitHub itself only tells the user about these in repositories they watch. Archived ones can't change anymore.
+    const string OpenPages = $$"""
+        query($after: String) {
+          search(type: ISSUE, query: "user:@me -author:@me is:open archived:false", first: 100, after: $after) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ...Page }
+          }
+        }
+        {{Page}}
+        """;
+
     public override string Id => "github";
 
     public override string Name => "GitHub";
 
-    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, mentions of you, what's new in your own pull requests and issues, month-to-date charges, and which repositories use up your plan's Actions minutes";
+    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, mentions of you, what's new in your own pull requests and issues, what other people open in your repositories, month-to-date charges, and which repositories use up your plan's Actions minutes";
 
     public override Step[] Steps =>
     [
@@ -213,21 +236,32 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         await Send(HttpMethod.Post, $"/repos{new Uri(build.Url).AbsolutePath}/rerun-failed-jobs", access, ct);
 
     // What the user hasn't read yet and is about them: somebody mentioned or assigned them or asked for their review, or
-    // it's an issue or the like that they opened.
+    // it's an issue or the like that they opened. And what other people opened in their repositories, for as long as it's open.
     async Task<SourceData> Notifications(Access access, CancellationToken ct)
     {
         // One that comes in meanwhile moves another to the next page, which then has it again.
         var threads = await List("/notifications?participating=true", NotificationsPageSize, access, ct)
             .DistinctBy(thread => (string)thread["id"]).ToListAsync(ct);
-        // GitHub gives a single reason. That the user closed an issue, for example, can hide that they opened it.
-        var own = await OpenedByUser(threads.Where(thread => Describe(thread, []) is null).Select(PageOf), access, ct);
-        return new() { Notices = [.. threads.Select(thread => Describe(thread, own)).Where(notice => notice is not null)] };
+        var pages = await Pages(threads.Select(AddressOf), access, ct);
+        return new()
+        {
+            // Someone can also mention the user in what they opened. That's still one thing.
+            Notices = [.. threads.Select(thread => Describe(thread, pages.GetValueOrDefault(AddressOf(thread) ?? "")))
+                .Concat(await OpenedByOthers(access, ct).ToListAsync(ct)).Where(notice => notice is not null).DistinctBy(notice => notice.Id)]
+        };
     }
 
     // Null when it isn't about the user.
-    static Notice Describe(JsonNode thread, HashSet<string> own)
+    static Notice Describe(JsonNode thread, JsonNode page)
     {
-        var (subject, page) = (thread["subject"], PageOf(thread));
+        var openedByUser = (bool?)page?["viewerDidAuthor"] == true;
+        // What another person opened in the user's repository is in OpenedByOthers while it's open, so this is for what's new
+        // there after that. The user hears of it from GitHub when they closed it or wrote something there.
+        if (!openedByUser && (bool?)page?["repository"]?["owner"]["isViewer"] == true && IsByPerson(page))
+        {
+            return Describe(page);
+        }
+        var (subject, address) = (thread["subject"], AddressOf(thread));
         var name = Subjects.GetValueOrDefault((string)subject["type"]).Name ?? "thread";
         var why = (string)thread["reason"] switch
         {
@@ -235,31 +269,66 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
             // On an issue, this comes before a mention, so it can be that as well.
             "assign" => $"You were assigned to this {name}",
             "review_requested" => "You were asked for a review",
-            var reason when reason == "author" || own.Contains(page) => $"Your {name}",
+            // GitHub gives a single reason. That the user closed an issue, for example, can hide that they opened it.
+            var reason when reason == "author" || openedByUser => $"Your {name}",
             _ => null
         };
         return why is null ? null : new((string)thread["id"], (string)subject["title"], $"{why} in {thread["repository"]["full_name"]}.",
-            (DateTimeOffset)thread["updated_at"], $"Open {(page is null ? "notifications" : name)}", page ?? "https://github.com/notifications");
+            (DateTimeOffset)thread["updated_at"], $"Open {(address is null ? "notifications" : name)}", address ?? "https://github.com/notifications");
     }
 
+    // What another person opened in the user's repository. Null when it's closed and nobody else wrote anything after that.
+    static Notice Describe(JsonNode page)
+    {
+        var last = ((JsonNode[])[page, .. page["comments"]["nodes"].AsArray(), .. page["reviews"]?["nodes"].AsArray() ?? []])
+            .Where(text => !(bool)text["viewerDidAuthor"] && IsByPerson(text)).MaxBy(text => (DateTimeOffset)text["at"]);
+        var at = (DateTimeOffset)last["at"];
+        if (at <= (DateTimeOffset?)page["closedAt"])
+        {
+            return null;
+        }
+        var (name, address) = (Subjects[(string)page["__typename"]].Name, (string)page["url"]);
+        // GitHub doesn't say who it was once their account is gone.
+        return new(address, (string)page["title"], $"{(string)last["author"]?["login"] ?? "Someone"} {(last == page ? "opened" : "commented on")} this {name} in {page["repository"]["nameWithOwner"]}.",
+            at, $"Open {name}", address, IsByOthers: true);
+    }
+
+    static bool IsByPerson(JsonNode text) => (string)text["author"]?["__typename"] != "Bot";
+
     // GitHub gives the address for apps, which ends the same. It's null for what has no page like that.
-    static string PageOf(JsonNode thread) =>
+    static string AddressOf(JsonNode thread) =>
         Subjects.GetValueOrDefault((string)thread["subject"]["type"]).Folder is { } folder && (string)thread["subject"]["url"] is { } address
             ? $"{thread["repository"]["html_url"]}/{folder}/{address.Split('/')[^1]}"
             : null;
 
-    // Which of these pages are issues and pull requests that the user opened.
-    async Task<HashSet<string>> OpenedByUser(IEnumerable<string> pages, Access access, CancellationToken ct)
+    // The issues and pull requests at these addresses, by address. GitHub has null for anything else.
+    async Task<Dictionary<string, JsonNode>> Pages(IEnumerable<string> addresses, Access access, CancellationToken ct)
     {
-        var own = new HashSet<string>();
-        foreach (var some in pages.Where(page => page is not null).Chunk(PageSize))
+        var pages = new Dictionary<string, JsonNode>();
+        foreach (var some in addresses.Where(address => address is not null).Distinct().Chunk(PageSize))
         {
-            var questions = some.Select((page, index) =>
-                $$"""t{{index}}: resource(url: "{{page}}") { ... on Issue { viewerDidAuthor } ... on PullRequest { viewerDidAuthor } }""");
-            var answer = await Ask(new { query = $"{{ {string.Join(' ', questions)} }}" }, access, ct);
-            own.UnionWith(some.Where((_, index) => (bool?)answer[$"t{index}"]?["viewerDidAuthor"] == true));
+            var questions = some.Select((address, index) => $$"""t{{index}}: resource(url: "{{address}}") { ...Page }""");
+            var answer = await Ask(new { query = $"{{ {string.Join(' ', questions)} }} {Page}" }, access, ct);
+            foreach (var (index, address) in some.Index())
+            {
+                pages.Add(address, answer[$"t{index}"]);
+            }
         }
-        return own;
+        return pages;
+    }
+
+    async IAsyncEnumerable<Notice> OpenedByOthers(Access access, [EnumeratorCancellation] CancellationToken ct)
+    {
+        JsonNode found = null;
+        do
+        {
+            found = (await Ask(new { query = OpenPages, variables = new { after = (string)found?["pageInfo"]["endCursor"] } }, access, ct))["search"];
+            foreach (var page in found["nodes"].AsArray().Where(page => page is not null && IsByPerson(page)))
+            {
+                yield return Describe(page);
+            }
+        }
+        while ((bool)found["pageInfo"]["hasNextPage"]);
     }
 
     // The past months each time, as GitHub adds to a day after it's over. What a plan includes is already taken off.
