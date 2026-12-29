@@ -7,6 +7,7 @@ using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ public sealed partial class TestApp : IAsyncDisposable
 
     readonly string[] args;
     WebApplication app;
+    Socket[] sockets;
 
     /// <param name="args">Added to the app's command line.</param>
     public TestApp(params string[] args)
@@ -46,21 +48,41 @@ public sealed partial class TestApp : IAsyncDisposable
 
     public string Folder { get; } = Directory.CreateTempSubdirectory("herrick-dev-test-").FullName;
 
-    public int Port { get; } = FreePort();
+    /// <summary>Another one each time the app opens.</summary>
+    public int Port { get; private set; }
 
     public string Url => $"http://localhost:{Port}";
 
     public string SettingsPath => Path.Combine(Folder, "appsettings.json");
 
-    WebApplication Build() => Server.Build(["--Port", $"{Port}", "--DataFolder", Folder, .. args], services =>
+    WebApplication Build()
     {
-        services.AddSingleton<HttpMessageHandler>(Providers);
-        services.AddSingleton<TimeProvider>(Time);
-        services.AddSingleton(Network);
-        services.AddSingleton<Cli>(Cli);
-        // Whatever the developer has cloned stays out of it.
-        services.AddSingleton(new Clones(null));
-    });
+        TakePort();
+        return Server.Build(["--Port", $"{Port}", "--DataFolder", Folder, .. args], services =>
+        {
+            services.AddSingleton<HttpMessageHandler>(Providers);
+            services.AddSingleton<TimeProvider>(Time);
+            services.AddSingleton(Network);
+            services.AddSingleton<Cli>(Cli);
+            // Whatever the developer has cloned stays out of it.
+            services.AddSingleton(new Clones(null));
+            // The app listens with the sockets that have its port. Anywhere else it listens as usual, for a test to notice.
+            services.Configure<SocketTransportOptions>(options => options.CreateBoundListenSocket = address =>
+                Array.Find(sockets, socket => socket.LocalEndPoint.Equals(address)) ?? SocketTransportOptions.CreateDefaultBoundListenSocket(address));
+        });
+    }
+
+    /// <summary>
+    /// Keeps a port for the app until it listens, at both addresses of localhost. One that's only known to be free could be
+    /// another program's by then.
+    /// </summary>
+    void TakePort()
+    {
+        // Windows picks one that's free at both.
+        var first = SocketTransportOptions.CreateDefaultBoundListenSocket(new IPEndPoint(IPAddress.Loopback, 0));
+        Port = ((IPEndPoint)first.LocalEndPoint).Port;
+        sockets = [first, SocketTransportOptions.CreateDefaultBoundListenSocket(new IPEndPoint(IPAddress.IPv6Loopback, Port))];
+    }
 
     public T Get<T>() => app.Services.GetRequiredService<T>();
 
@@ -135,6 +157,8 @@ public sealed partial class TestApp : IAsyncDisposable
     {
         await app.StopAsync();
         await app.DisposeAsync();
+        // An app that never listened still has them.
+        Array.ForEach(sockets, socket => socket.Dispose());
     }
 
     /// <summary>Connects an account the way the page does: verify, test, save.</summary>
@@ -164,13 +188,6 @@ public sealed partial class TestApp : IAsyncDisposable
         // SQLite keeps its file open for the next connection until it's told to let go.
         SqliteConnection.ClearAllPools();
         Directory.Delete(Folder, recursive: true);
-    }
-
-    static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     sealed class FakeNetwork(FakeProviders providers) : Network
