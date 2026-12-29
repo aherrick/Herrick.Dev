@@ -26,6 +26,7 @@ public sealed class GitHubTests : IAsyncDisposable
         app.Providers.Answer("api.github.com/user", (_, _) =>
             FakeProviders.Json(JsonSerializer.Serialize(new { id = 42, login = "ada", plan = plan is null ? null : new { name = plan } })));
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
+        app.Providers.Answer("/notifications", "[]");
         app.Providers.Answer("/actions/workflows", (request, _) =>
         {
             var repository = request.RequestUri.Segments[3].TrimEnd('/');
@@ -218,7 +219,7 @@ public sealed class GitHubTests : IAsyncDisposable
     {
         workflows[0] = ("CI", "FAILURE");
         ended = ["2026-12-15T14:05:00Z"];
-        List<string> News(Dashboard dashboard) => [.. app.Get<News>().Take(dashboard.Alerts).Select(alert => alert.Title)];
+        List<string> News(Dashboard dashboard) => [.. app.Get<News>().Take(dashboard).Select(alert => alert.Title)];
         Assert.Equal(["CI failed in ada/repo-1."], News(await Connect()));
         Assert.Empty(News(await app.SyncAfter(TimeSpan.FromMinutes(5))));
         // The next one failed before the app saw it run.
@@ -481,6 +482,26 @@ public sealed class GitHubTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheAccountsPageSaysWhenEachWarningShowsAgain()
+    {
+        plan = "free";
+        var id = Assert.Single((await Connect()).Connections).Id;
+        await app.Start();
+        Assert.Contains("Warnings What can need your attention, and when it shows again after you dismiss it. Warning Shows again "
+            + "A build failed the next time it fails "
+            + "80% of your plan's Actions minutes are used when they're used up, or when next month's run low "
+            + "Your plan's Actions minutes are used up when next month's run low "
+            + "GitHub needs you to sign in again the next time you have to sign in "
+            + "Something stopped updating the next time it stops updating "
+            + "Info What you may want to know, and when it shows again after you dismiss it. Info Shows again "
+            + "Someone mentioned you, assigned you or asked for your review the next time something happens there "
+            + "There's news in a pull request or issue you opened the next time something happens there", await app.Read($"/connections/{id}"));
+        // There was no budget to go over.
+        await app.Get<ConnectionService>().WarnAbove(id, 5, default);
+        Assert.Contains("A month went over your budget the next time you go over, such as next month", await app.Read($"/connections/{id}"));
+    }
+
+    [Fact]
     public async Task ANewMonthBringsNewMinutes()
     {
         plan = "free";
@@ -505,7 +526,7 @@ public sealed class GitHubTests : IAsyncDisposable
         var dashboard = await Connect();
         var id = dashboard.Connections[0].Id;
         var alert = Assert.Single(dashboard.Alerts);
-        Assert.Equal(("GitHub needs your OK to show what you pay.", "Builds are current. You get a code to enter on GitHub's page, just once."), (alert.Title, alert.Detail));
+        Assert.Equal(("GitHub needs your OK to show what you pay.", "Builds and notifications are current. You get a code to enter on GitHub's page, just once."), (alert.Title, alert.Detail));
         Assert.Equal(("Allow it on GitHub", $"/connections/{id}/reconnect"), (alert.Action, alert.Url));
         Assert.Null(dashboard.Total);
 
@@ -530,7 +551,7 @@ public sealed class GitHubTests : IAsyncDisposable
     {
         app.Providers.Answer("/actions/workflows", """{"message":"Resource not accessible"}""", HttpStatusCode.Forbidden);
         var alert = Assert.Single((await Connect()).Alerts);
-        Assert.Equal(("GitHub builds have never synced.", "Spending is current. Your account needs read access to the repositories and their Actions.", "Check permissions"),
+        Assert.Equal(("GitHub builds have never synced.", "Notifications and spending are current. Your account needs read access to the repositories and their Actions.", "Check permissions"),
             (alert.Title, alert.Detail, alert.Action));
     }
 
@@ -540,7 +561,7 @@ public sealed class GitHubTests : IAsyncDisposable
         await Connect();
         app.Providers.Answer("api.github.com", """{"message":"Bad credentials"}""", HttpStatusCode.Unauthorized);
         var alert = Assert.Single((await app.SyncAfter(TimeSpan.FromMinutes(5))).Alerts);
-        Assert.Equal(("GitHub needs you to sign in again.", "GitHub: Builds and spending stopped updating after 10:00 AM.", "Reconnect GitHub"),
+        Assert.Equal(("GitHub needs you to sign in again.", "GitHub: Builds, notifications and spending stopped updating after 10:00 AM.", "Reconnect GitHub"),
             (alert.Title, alert.Detail, alert.Action));
     }
 

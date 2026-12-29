@@ -66,7 +66,17 @@ public sealed partial class TestApp : IAsyncDisposable
 
     public Provider Provider(string id) => Get<IEnumerable<Provider>>().Single(provider => provider.Id == id);
 
-    public Task<Dashboard> Dashboard() => Get<DashboardService>().Load();
+    /// <summary>What the pages show. Whatever can be dismissed also has to be on its account's list of warnings or info.</summary>
+    public async Task<Dashboard> Dashboard()
+    {
+        var dashboard = await Get<DashboardService>().Load();
+        // These aren't about an account.
+        string[] listed = ["the next time this PC is offline", "the next time something's wrong with the file", "if you change the settings and they still don't work",
+            .. dashboard.Connections.SelectMany(dashboard.WarningsOf).Select(cause => cause.Again)];
+        Assert.All(dashboard.Alerts, alert => Assert.Contains(alert.Again, listed));
+        Assert.All(dashboard.Info, info => Assert.Contains(info.Again, dashboard.Connections.SelectMany(dashboard.InfoOf).Select(cause => cause.Again)));
+        return dashboard;
+    }
 
     /// <summary>The balances on record for an account, connected or not.</summary>
     public async Task<List<decimal>> Balances(int id)

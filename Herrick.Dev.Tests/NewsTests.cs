@@ -16,7 +16,7 @@ public sealed class NewsTests : IAsyncDisposable
     public ValueTask DisposeAsync() => app.DisposeAsync();
 
     async Task<List<string>> NewsAfter(TimeSpan time) =>
-        [.. app.Get<News>().Take((await app.SyncAfter(time)).Alerts).Select(alert => alert.Title)];
+        [.. app.Get<News>().Take(await app.SyncAfter(time)).Select(alert => alert.Title)];
 
     async Task<List<string>> NewsOver(int days)
     {
@@ -32,7 +32,7 @@ public sealed class NewsTests : IAsyncDisposable
 
     void Refuse() => app.Providers.Answer("/2/usage/credits", """{"detail":"Not in your plan"}""", HttpStatusCode.Forbidden);
 
-    Task ConnectX()
+    Task<int> ConnectX()
     {
         app.Providers.Answer("/2/usage/tweets", """{"data":{"project_id":"1234"}}""");
         Credits(20);
@@ -190,6 +190,20 @@ public sealed class NewsTests : IAsyncDisposable
         }
         await app.Restart();
         Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+    }
+
+    [Fact]
+    public async Task AWarningThatIsTurnedOffIsNotListed()
+    {
+        var id = await ConnectX();
+        async Task<List<string>> Listed()
+        {
+            var dashboard = await app.Dashboard();
+            return [.. dashboard.WarningsOf(Assert.Single(dashboard.Connections)).Select(warning => warning.What)];
+        }
+        Assert.Equal(["The balance is low", "X rejected the saved token", "Something stopped updating"], await Listed());
+        await app.Get<ConnectionService>().WarnBelow(id, 0, default);
+        Assert.Equal(["X rejected the saved token", "Something stopped updating"], await Listed());
     }
 
     [Fact]

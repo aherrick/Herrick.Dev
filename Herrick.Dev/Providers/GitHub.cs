@@ -8,18 +8,29 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>
-/// The most recently pushed repositories with the latest GitHub Actions run of each workflow, and what GitHub charges, read
-/// with the GitHub CLI's sign-in.
+/// The most recently pushed repositories with the latest GitHub Actions run of each workflow, the notifications that are
+/// about the user, and what GitHub charges, read with the GitHub CLI's sign-in.
 /// </summary>
 public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provider
 {
     const int Shown = 15;
     const int PageSize = 100;
+    // The most GitHub gives of these at a time.
+    const int NotificationsPageSize = 50;
 
     // What a plan includes is an amount of money, which GitHub words as minutes on Linux. Those on Windows and macOS cost
     // more, so they use it up faster.
     const decimal LinuxMinute = 0.006m;
     static readonly Dictionary<string, int> Included = new() { ["free"] = 2000, ["pro"] = 3000 };
+
+    // What a notification can be about, and where in the repository its page is.
+    static readonly Dictionary<string, (string Name, string Folder)> Subjects = new()
+    {
+        ["PullRequest"] = ("pull request", "pull"),
+        ["Issue"] = ("issue", "issues"),
+        ["Discussion"] = ("discussion", "discussions"),
+        ["Commit"] = ("commit", "commit")
+    };
 
     // One request for a hundred workflows. GitHub's other API takes one for each. A build that's run again keeps the time it
     // was created, and GitHub also updates old ones long after they ran, so only the jobs tell when it was.
@@ -35,7 +46,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
 
     public override string Name => "GitHub";
 
-    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, month-to-date charges, and which repositories use up your plan's Actions minutes";
+    public override string Shows => $"The latest build of every workflow in your {Shown} most active repositories, mentions of you, what's new in your own pull requests and issues, month-to-date charges, and which repositories use up your plan's Actions minutes";
 
     public override Step[] Steps =>
     [
@@ -54,6 +65,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     public override Source[] Sources =>
     [
         new("builds", "builds", Section.GitHub, TimeSpan.FromMinutes(5), "read access to the repositories and their Actions", Builds),
+        new("notifications", "notifications", Section.Info, TimeSpan.FromMinutes(5), "read access to your notifications", Notifications),
         // The minutes a plan includes can run out within a day.
         new(Source.Spending, "spending", Section.Spending, TimeSpan.FromHours(1), "access to billing, which GitHub asks you for once", Spending)
     ];
@@ -128,22 +140,23 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     }
 
     // The most recently pushed come first.
-    IAsyncEnumerable<JsonNode> Repositories(Access access, CancellationToken ct) => List("sort=pushed", access, ct).Where(repo => !(bool)repo["archived"]);
+    IAsyncEnumerable<JsonNode> Repositories(Access access, CancellationToken ct) =>
+        List("/user/repos?sort=pushed", PageSize, access, ct).Where(repo => !(bool)repo["archived"]);
 
     // It asks for the next page only once that's needed.
-    async IAsyncEnumerable<JsonNode> List(string which, Access access, [EnumeratorCancellation] CancellationToken ct)
+    async IAsyncEnumerable<JsonNode> List(string path, int size, Access access, [EnumeratorCancellation] CancellationToken ct)
     {
         JsonArray batch;
         var page = 1;
         do
         {
-            batch = (await Get($"/user/repos?{which}&per_page={PageSize}&page={page++}", access, ct)).AsArray();
-            foreach (var repo in batch)
+            batch = (await Get($"{path}&per_page={size}&page={page++}", access, ct)).AsArray();
+            foreach (var item in batch)
             {
-                yield return repo;
+                yield return item;
             }
         }
-        while (batch.Count == PageSize);
+        while (batch.Count == size);
     }
 
     // The IDs of those that are turned on, or null when the repository hides them.
@@ -167,10 +180,8 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         var builds = new Dictionary<string, Build>();
         foreach (var ids in workflows.Chunk(PageSize))
         {
-            var answer = await api.Post("https://api.github.com/graphql", access.Token, new { query = LatestRuns, variables = new { ids } }, ct);
-            // This API answers 200 even when it's busy, and says so inside.
-            var found = answer["data"]?["nodes"] ?? throw new ProviderException(Problem.Temporary, (string)answer["errors"][0]["message"]);
-            foreach (var workflow in found.AsArray())
+            var answer = await Ask(new { query = LatestRuns, variables = new { ids } }, access, ct);
+            foreach (var workflow in answer["nodes"].AsArray())
             {
                 if (workflow?["runs"]["nodes"].AsArray() is [{ } run])
                 {
@@ -200,6 +211,56 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
     // Only the jobs that failed and those that waited for them, so that nothing that worked is deployed twice.
     public override async Task RunAgain(Build build, Access access, CancellationToken ct) =>
         await Send(HttpMethod.Post, $"/repos{new Uri(build.Url).AbsolutePath}/rerun-failed-jobs", access, ct);
+
+    // What the user hasn't read yet and is about them: somebody mentioned or assigned them or asked for their review, or
+    // it's an issue or the like that they opened.
+    async Task<SourceData> Notifications(Access access, CancellationToken ct)
+    {
+        // One that comes in meanwhile moves another to the next page, which then has it again.
+        var threads = await List("/notifications?participating=true", NotificationsPageSize, access, ct)
+            .DistinctBy(thread => (string)thread["id"]).ToListAsync(ct);
+        // GitHub gives a single reason. That the user closed an issue, for example, can hide that they opened it.
+        var own = await OpenedByUser(threads.Where(thread => Describe(thread, []) is null).Select(PageOf), access, ct);
+        return new() { Notices = [.. threads.Select(thread => Describe(thread, own)).Where(notice => notice is not null)] };
+    }
+
+    // Null when it isn't about the user.
+    static Notice Describe(JsonNode thread, HashSet<string> own)
+    {
+        var (subject, page) = (thread["subject"], PageOf(thread));
+        var name = Subjects.GetValueOrDefault((string)subject["type"]).Name ?? "thread";
+        var why = (string)thread["reason"] switch
+        {
+            "mention" => "You were mentioned",
+            // On an issue, this comes before a mention, so it can be that as well.
+            "assign" => $"You were assigned to this {name}",
+            "review_requested" => "You were asked for a review",
+            var reason when reason == "author" || own.Contains(page) => $"Your {name}",
+            _ => null
+        };
+        return why is null ? null : new((string)thread["id"], (string)subject["title"], $"{why} in {thread["repository"]["full_name"]}.",
+            (DateTimeOffset)thread["updated_at"], $"Open {(page is null ? "notifications" : name)}", page ?? "https://github.com/notifications");
+    }
+
+    // GitHub gives the address for apps, which ends the same. It's null for what has no page like that.
+    static string PageOf(JsonNode thread) =>
+        Subjects.GetValueOrDefault((string)thread["subject"]["type"]).Folder is { } folder && (string)thread["subject"]["url"] is { } address
+            ? $"{thread["repository"]["html_url"]}/{folder}/{address.Split('/')[^1]}"
+            : null;
+
+    // Which of these pages are issues and pull requests that the user opened.
+    async Task<HashSet<string>> OpenedByUser(IEnumerable<string> pages, Access access, CancellationToken ct)
+    {
+        var own = new HashSet<string>();
+        foreach (var some in pages.Where(page => page is not null).Chunk(PageSize))
+        {
+            var questions = some.Select((page, index) =>
+                $$"""t{{index}}: resource(url: "{{page}}") { ... on Issue { viewerDidAuthor } ... on PullRequest { viewerDidAuthor } }""");
+            var answer = await Ask(new { query = $"{{ {string.Join(' ', questions)} }}" }, access, ct);
+            own.UnionWith(some.Where((_, index) => (bool?)answer[$"t{index}"]?["viewerDidAuthor"] == true));
+        }
+        return own;
+    }
 
     // The past months each time, as GitHub adds to a day after it's over. What a plan includes is already taken off.
     async Task<SourceData> Spending(Access access, CancellationToken ct)
@@ -239,7 +300,7 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         {
             return null;
         }
-        var free = await List("visibility=public&affiliation=owner", access, ct).Select(repo => Name((string)repo["full_name"])).ToHashSetAsync(cancellationToken: ct);
+        var free = await List("/user/repos?visibility=public&affiliation=owner", PageSize, access, ct).Select(repo => Name((string)repo["full_name"])).ToHashSetAsync(cancellationToken: ct);
         var counted = usage.Where(item => (string)item["unitType"] == "Minutes" && !free.Contains(Name((string)item["repositoryName"]))).ToList();
         return new(Count(counted), included, "https://github.com/settings/billing")
         {
@@ -253,6 +314,13 @@ public sealed partial class GitHub(Api api, Cli cli, TimeProvider time) : Provid
         static int Count(IEnumerable<JsonNode> items) => (int)(items.Sum(item => (decimal)item["grossAmount"]) / LinuxMinute);
 
         static string Name(string repository) => string.IsNullOrEmpty(repository) ? null : repository.Split('/')[^1];
+    }
+
+    // GitHub's other API answers 200 even when it's busy, and says so inside.
+    async Task<JsonNode> Ask(object question, Access access, CancellationToken ct)
+    {
+        var answer = await api.Post("https://api.github.com/graphql", access.Token, question, ct);
+        return answer["data"] ?? throw new ProviderException(Problem.Temporary, (string)answer["errors"][0]["message"]);
     }
 
     Task<JsonNode> Get(string path, Access access, CancellationToken ct) => Send(HttpMethod.Get, path, access, ct);

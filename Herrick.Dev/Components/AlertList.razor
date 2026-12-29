@@ -1,0 +1,60 @@
+@* A card with what to look at: what each one is, what to do about it, and a way to dismiss it until it happens again. *@
+@inject DashboardService Dashboards
+
+@if (Alerts.Count == 0)
+{
+    return;
+}
+
+<section class="card">
+    <div class="head">
+        <h2>@Title</h2>
+        @if (Alerts.Count > 1)
+        {
+            <button type="button" title="Each one only shows again when @Again." @onclick="() => Dashboards.Dismiss(Alerts)">Dismiss all</button>
+        }
+    </div>
+    <ul class="rows alerts">
+        @foreach (var alert in Alerts)
+        {
+            <li>
+                @if (alert.IsInfo)
+                {
+                    <div>@Words(alert)</div>
+                }
+                else
+                {
+                    <Badge Kind="@(alert.IsCritical ? "critical" : "warning")">@Words(alert)</Badge>
+                }
+                <div class="buttons">
+                    @if (alert.Retry is not null)
+                    {
+                        <SyncButton @key="alert.Title" Label="@alert.Action" Wanted="alert.Retry" />
+                    }
+                    @if (alert.Build is not null)
+                    {
+                        <RunAgainButton @key="alert.Build.Item.Url" Build="alert.Build" />
+                    }
+                    @if (alert.Url is not null)
+                    {
+                        <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
+                    }
+                    <button type="button" title="Shows again @(alert.Again)." @onclick="() => Dashboards.Dismiss(alert)">Dismiss</button>
+                </div>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; }
+    [Parameter, EditorRequired] public List<Alert> Alerts { get; set; }
+    /// <summary>What has to happen for one of them to show again, whichever it is.</summary>
+    [Parameter, EditorRequired] public string Again { get; set; }
+
+    static RenderFragment Words(Alert alert) =>
+        @<text>
+            <strong>@alert.Title</strong><br />
+            <span class="muted">@alert.Detail</span>
+        </text>;
+}

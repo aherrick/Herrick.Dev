@@ -4,7 +4,7 @@
 
 A Windows tray app with a dashboard for the apps, websites and paid services you run. It shows what's live or in review, what you've spent this month and what needs you. It runs on your own PC with your own accounts, and it only reads, unless you tell it to run a failed build again.
 
-![The dashboard with made-up accounts: what needs attention, then apps, websites, spending, GitHub's minutes and builds, and Azure](assets/home.png)
+![The dashboard with made-up accounts: what needs attention, what's good to know, then apps, websites, spending, GitHub's minutes and builds, and Azure](assets/home.png)
 
 ## Install
 
@@ -14,7 +14,9 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 
 The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
 
-When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you've seen, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is.
+When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you've seen, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is, or see them all on the connection's page.
+
+**Info** is for what you may want to know though nothing's wrong. That's GitHub's notifications so far: where someone mentioned you, assigned you or asked for your review, and what's new in the pull requests and issues you opened. You get a Windows notification for those too. Each one goes away once you've read it on GitHub or dismissed it, and comes back when something else happens there. Dismissing it doesn't mark it as read on GitHub.
 
 ## Settings
 
@@ -46,7 +48,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | Provider | Shows | Connect it with |
 | --- | --- | --- |
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
-| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, this month's charges, and which repositories use up your plan's Actions minutes | The GitHub CLI's sign-in |
+| GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, mentions of you, what's new in your own pull requests and issues, this month's charges, and which repositories use up your plan's Actions minutes | The GitHub CLI's sign-in |
 | Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google | Live versions, reviews and rollouts on Google Play, and what your Google Cloud projects cost this month. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
 | X | API credits left, and how fast they're used | An app's Bearer token |
@@ -63,7 +65,7 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites and builds, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
+- Each source is checked on its own: every five minutes for websites, builds and GitHub's notifications, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
 - Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday. The bars are what each of the past four months came to, as far as your accounts can tell, beside this one so far. Click one to show or hide that month's line, and pick an account or a service in the list above the graph to see only what that one cost.
 - **Charges by service** lists what each account charged you for, month by month: the ten largest, and the rest once you open them. A **?** means X wasn't connected yet when that month began.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.

@@ -1,7 +1,6 @@
 @page "/"
 @inject Clock Clock
 @inject SettingsFile Settings
-@inject DashboardService Dashboards
 
 <PageTitle>Herrick.Dev</PageTitle>
 
@@ -17,44 +16,8 @@
 else
 {
     <h1 class="sr-only">Home</h1>
-    @if (Dashboard.Alerts.Count > 0)
-    {
-        <section class="card">
-            <div class="head">
-                <h2>Needs attention</h2>
-                @if (Dashboard.Alerts.Count > 1)
-                {
-                    <button type="button" title="Each one only shows again when it happens again." @onclick="() => Dashboards.Dismiss(Dashboard.Alerts)">Dismiss all</button>
-                }
-            </div>
-            <ul class="rows alerts">
-                @foreach (var alert in Dashboard.Alerts)
-                {
-                    <li>
-                        <Badge Kind="@(alert.IsCritical ? "critical" : "warning")">
-                            <strong>@alert.Title</strong><br />
-                            <span class="muted">@alert.Detail</span>
-                        </Badge>
-                        <div class="buttons">
-                            @if (alert.Retry is not null)
-                            {
-                                <SyncButton @key="alert.Title" Label="@alert.Action" Wanted="alert.Retry" />
-                            }
-                            @if (alert.Build is not null)
-                            {
-                                <RunAgainButton @key="alert.Build.Item.Url" Build="alert.Build" />
-                            }
-                            @if (alert.Url is not null)
-                            {
-                                <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
-                            }
-                            <button type="button" title="Shows again @(alert.Again)." @onclick="() => Dashboards.Dismiss(alert)">Dismiss</button>
-                        </div>
-                    </li>
-                }
-            </ul>
-        </section>
-    }
+    <AlertList Title="Needs attention" Alerts="Dashboard.Alerts" Again="it happens again" />
+    <AlertList Title="Info" Alerts="Dashboard.Info" Again="something happens there" />
 
     <div class="columns">
         @if (Has(Section.Apps) || Has(Section.Websites))

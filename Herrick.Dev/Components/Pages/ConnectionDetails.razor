@@ -161,6 +161,12 @@ else
             </form>
         </section>
     }
+
+    @Causes("Warnings", "What can need your attention", "Warning", Dashboard.WarningsOf(connection))
+    @if (Dashboard.InfoOf(connection) is { Count: > 0 } info)
+    {
+        @Causes("Info", "What you may want to know", "Info", info)
+    }
 }
 
 @code {
@@ -212,6 +218,23 @@ else
             StateHasChanged();
         }
     }
+
+    static RenderFragment Causes(string title, string what, string heading, List<Cause> causes) =>
+        @<section class="card">
+            <h2>@title</h2>
+            <p class="muted">@what, and when it shows again after you dismiss it.</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th scope="col">@heading</th><th scope="col">Shows again</th></tr></thead>
+                    <tbody>
+                        @foreach (var cause in causes)
+                        {
+                            <tr><th scope="row" class="wrap">@cause.What</th><td class="wrap cap">@cause.Again</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>;
 
     string Next(Feed feed) => feed.Snapshot is null ? "Now"
         : feed.Snapshot.Problem == Problem.SignIn && !provider.SignsIn ? "Once you replace it"

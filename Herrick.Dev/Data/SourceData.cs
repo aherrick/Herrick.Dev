@@ -23,6 +23,9 @@ public sealed record SourceData
 
     public BuildMinutes Minutes { get; init; }
 
+    /// <summary>What the user may want to know, though nothing's wrong.</summary>
+    public List<Notice> Notices { get; init; } = [];
+
     /// <summary>Why there's nothing to show, when the user may have left it that way on purpose.</summary>
     public string Note { get; init; }
 
@@ -120,6 +123,13 @@ public sealed record BuildMinutes(int Used, int Included, string Url)
 /// <param name="Runner">GitHub's own word for it, such as "Windows".</param>
 /// <param name="Url">The page with those builds.</param>
 public sealed record RunnerMinutes(string Repo, string Runner, int Used, string Url);
+
+/// <summary>Something that's going on elsewhere, such as an issue that somebody mentioned the user in.</summary>
+/// <param name="Id">Stays the same whatever happens there next.</param>
+/// <param name="Detail">What the user has to do with it, in a sentence.</param>
+/// <param name="At">When something last happened there.</param>
+/// <param name="Action">What's at the address, to put on a button.</param>
+public sealed record Notice(string Id, string Title, string Detail, DateTimeOffset At, string Action, string Url);
 
 /// <summary>Something running in a cloud account.</summary>
 public sealed record Resource(string Name, string Type, string Group, string Location, string Url)

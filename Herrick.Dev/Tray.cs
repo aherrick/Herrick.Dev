@@ -9,7 +9,7 @@ namespace Herrick.Dev;
 
 /// <summary>
 /// The tray icon. Click it for the dashboard; right-click for the version, the settings, to start with Windows, update or
-/// exit. It also notifies the user when something new needs attention.
+/// exit. It also notifies the user when something new needs attention or is worth knowing.
 /// </summary>
 sealed class Tray : ApplicationContext
 {
@@ -61,16 +61,14 @@ sealed class Tray : ApplicationContext
     // The icon's tip has the version, then how much needs attention. What's new also gets a notification.
     async void Summarize()
     {
-        var alerts = (await dashboards.Load()).Alerts;
-        icon.Text = alerts.Count == 0 ? name : $"{name}\n{Count(alerts)}";
-        var fresh = news.Take(alerts);
+        var dashboard = await dashboards.Load();
+        icon.Text = dashboard.Alerts.Count == 0 ? name : $"{name}\n{News.Count(dashboard.Alerts)}";
+        var fresh = news.Take(dashboard);
         if (fresh.Count > 0)
         {
-            icon.ShowBalloonTip(5000, Count(fresh), string.Join('\n', fresh.Select(alert => alert.Title)), ToolTipIcon.None);
+            icon.ShowBalloonTip(5000, News.Count(fresh), string.Join('\n', fresh.Select(alert => alert.Title)), ToolTipIcon.None);
         }
     }
-
-    static string Count(List<Alert> alerts) => alerts.Count == 1 ? "1 thing needs attention" : $"{alerts.Count} things need attention";
 
     // Looks for a new version. A notification says when this one is up to date; a new one is offered in a dialog, then
     // downloaded and installed. Installing exits for the installer, which starts the new version.

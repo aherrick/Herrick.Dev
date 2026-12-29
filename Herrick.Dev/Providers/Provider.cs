@@ -83,7 +83,8 @@ public enum Section
     Spending,
     GitHub,
     Renewals,
-    Resources
+    Resources,
+    Info
 }
 
 /// <summary>One kind of data an account has. Each syncs on its own, so one that fails leaves the others alone.</summary>

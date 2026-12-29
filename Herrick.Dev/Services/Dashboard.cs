@@ -22,6 +22,9 @@ public sealed record Row<T>(T Item, Feed Feed);
 /// <param name="Url">Where to do it, or null when the details have to say.</param>
 public sealed record Alert(bool IsCritical, string Title, string Detail, string Action, string Url)
 {
+    /// <summary>Nothing's wrong. It's only something the user may want to know.</summary>
+    public bool IsInfo { get; init; }
+
     /// <summary>What it's about, for an alert whose title changes while that stays the same, or the other way around.</summary>
     public string Key { get => field ?? Title; init; }
 
@@ -34,6 +37,11 @@ public sealed record Alert(bool IsCritical, string Title, string Detail, string 
     /// <summary>The failed build it's about, which can be run again.</summary>
     public Row<Build> Build { get; init; }
 }
+
+/// <summary>What can cause an <see cref="Alert"/> about an account.</summary>
+/// <param name="What">What it is in general, such as "A build failed".</param>
+/// <param name="Again">The same as in the alert.</param>
+public sealed record Cause(string What, string Again);
 
 /// <summary>Something that was paid for, such as a resource or a product.</summary>
 /// <param name="Resource">The ID of the resource, where the provider names one.</param>
@@ -146,8 +154,9 @@ public sealed class Dashboard
             .Select(reading => new Row<BalanceReading>(reading, line.Feed))).OrderByDescending(row => row.Item.At)];
         Spending = FindSpending(costs, balances);
         Trend = FindTrend();
-        var all = alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical).ToList();
-        Alerts = all.FindAll(alert => !dismissed.Contains(alert.Key));
+        List<Alert> all = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical), .. FindInfo()];
+        Alerts = all.FindAll(alert => !alert.IsInfo && !dismissed.Contains(alert.Key));
+        Info = all.FindAll(alert => alert.IsInfo && !dismissed.Contains(alert.Key));
         Over = [.. dismissed.Except(all.Select(alert => alert.Key)).Except(FindUndecided())];
     }
 
@@ -166,6 +175,9 @@ public sealed class Dashboard
 
     /// <summary>What needs attention and wasn't dismissed, the most critical first.</summary>
     public List<Alert> Alerts { get; }
+
+    /// <summary>What the user may want to know and didn't dismiss, though nothing's wrong. The newest comes first.</summary>
+    public List<Alert> Info { get; }
 
     /// <summary>The keys of what the user dismissed and has gone away since. If it comes back, that's new.</summary>
     public List<string> Over { get; }
@@ -242,6 +254,47 @@ public sealed class Dashboard
         return provider.SourcesFor(connection.Settings).Select(source =>
             new Feed(connection, provider, source, connection.Snapshots.Find(snapshot => snapshot.Source == source.Id)));
     }
+
+    /// <summary>What can need attention in an account. A warning that's turned off isn't among it.</summary>
+    public List<Cause> WarningsOf(Connection connection)
+    {
+        var provider = ProviderOf(connection);
+        var own = FeedsOf(connection).ToList();
+        List<Cause> warnings = [.. own.SelectMany(WarningsOf)];
+        if (connection.Budget > 0 && own.Exists(feed => feed.Source.Section == Section.Spending))
+        {
+            warnings.Add(new("A month went over your budget", Again.Budget));
+        }
+        if (provider.SignsIn || Array.Exists(provider.Fields, field => field.IsSecret))
+        {
+            warnings.Add(new(provider.Rejected.TrimEnd('.'), Again.Access(provider)));
+        }
+        warnings.Add(new("Something stopped updating", Again.Update));
+        return warnings;
+    }
+
+    /// <summary>The same for what's only info.</summary>
+    public List<Cause> InfoOf(Connection connection) => FeedsOf(connection).Any(feed => feed.Source.Section == Section.Info)
+        ? [new("Someone mentioned you, assigned you or asked for your review", Again.Notice), new("There's news in a pull request or issue you opened", Again.Notice)]
+        : [];
+
+    static IEnumerable<Cause> WarningsOf(Feed feed) => feed.Source.Section switch
+    {
+        Section.Apps => [new("An app was rejected", Again.Rejected), new("An app is approved and waiting for you to release it", Again.Approved)],
+        Section.Websites => [new("A site is down", Again.Site), .. Expiry("A site's certificate", Week)],
+        Section.Renewals => Expiry(feed.Provider is Apple ? "A certificate or profile" : "A domain", Month),
+        Section.GitHub => [new("A build failed", Again.Build)],
+        Section.Spending when feed.Source.Id == Source.Balance => feed.Connection.LowBalance > 0 ? [new("The balance is low", Again.Balance)] : [],
+        Section.Spending when feed.Snapshot?.Data?.Minutes is not null =>
+        [
+            new($"{NearlyUsed}% of your plan's Actions minutes are used", Again.Minutes),
+            new("Your plan's Actions minutes are used up", Again.NoMinutes)
+        ],
+        _ => []
+    };
+
+    static IEnumerable<Cause> Expiry(string what, int days) =>
+        [new($"{what} expires within {days} days", Again.Expiring), new($"{what} expired", Again.Expired)];
 
     // Null when none of them knows it.
     List<Money> Sum(Func<SpendingLine, List<Money>> month) =>
@@ -421,6 +474,25 @@ public sealed class Dashboard
 
     string Since(Feed feed) => feed.IsStale ? $"since {clock.When(feed.Snapshot.SucceededAt.Value)}" : null;
 
+    // When something shows again once it's dismissed. The button and the account's page both say it.
+    static class Again
+    {
+        public const string Notice = "the next time something happens there";
+        public const string Build = "the next time it fails";
+        public const string Minutes = "when they're used up, or when next month's run low";
+        public const string NoMinutes = "when next month's run low";
+        public const string Balance = "when it runs low after a top-up";
+        public const string Budget = "the next time you go over, such as next month";
+        public const string Site = "the next time it goes down";
+        public const string Expiring = "once it has expired";
+        public const string Expired = "the next time it's about to expire";
+        public const string Rejected = "the next time it's rejected";
+        public const string Approved = "the next time a version is waiting for you";
+        public const string Update = "the next time it stops updating";
+
+        public static string Access(Provider provider) => provider.SignsIn ? "the next time you have to sign in" : Rejected;
+    }
+
     List<Alert> FindAlerts()
     {
         var alerts = new List<Alert>();
@@ -439,11 +511,20 @@ public sealed class Dashboard
         alerts.AddRange(MinuteAlerts());
         alerts.AddRange(Balances.Where(line => line.IsLow).Select(line => new Alert(false, $"{line.Name} has {line.Amount} left.",
             $"That's under your {new Money(line.Feed.Connection.LowBalance, line.Amount.Currency)} warning. Its requests stop when it runs out.",
-            "Add funds", line.Feed.Provider.TopUpUrl) { Key = $"{line.Name} low balance", Again = "when it runs low after a top-up" }));
+            "Add funds", line.Feed.Provider.TopUpUrl) { Key = $"{line.Name} low balance", Again = Again.Balance }));
         alerts.AddRange(Spending.SelectMany(BudgetAlerts));
         alerts.AddRange(Renewals.SelectMany(RenewalAlerts));
         return alerts;
     }
+
+    IEnumerable<Alert> FindInfo() => Rows(data => data.Notices).OrderByDescending(row => row.Item.At).Select(row =>
+        new Alert(false, row.Item.Title, $"{row.Item.Detail} Last activity {clock.When(row.Item.At)}.", row.Item.Action, row.Item.Url)
+        {
+            IsInfo = true,
+            // Whatever happens there next is new.
+            Key = $"{row.Feed.Provider.Name} {row.Item.Id} {row.Item.At:O}",
+            Again = Again.Notice
+        });
 
     // The keys of alerts that aren't there now, but may be again without anything having changed: a source can fail for
     // another reason for a while, as when this PC is offline. What's about the whole account is only in doubt while one of
@@ -473,7 +554,7 @@ public sealed class Dashboard
                 : $"{Names(all)} {Have(all)} never synced.";
             yield return new(true, provider.Rejected, $"{provider.Name}: {detail}", provider.Replace, $"{page}/reconnect")
             {
-                Again = provider.SignsIn ? "the next time you have to sign in" : "the next time it's rejected"
+                Again = Again.Access(provider)
             };
             yield break;
         }
@@ -488,7 +569,7 @@ public sealed class Dashboard
             if (feed.Snapshot.Problem == Problem.Consent)
             {
                 yield return new(false, feed.Snapshot.Error, $"{rest}You get a code to enter on {provider.Name}'s page, just once.",
-                    $"Allow it on {provider.Name}", $"{page}/reconnect") { Key = key, Again = $"the next time {provider.Name} asks for it" };
+                    $"Allow it on {provider.Name}", $"{page}/reconnect") { Key = key, Again = Again.Update };
                 continue;
             }
             var title = feed.IsUnknown
@@ -497,7 +578,7 @@ public sealed class Dashboard
             var (detail, action) = feed.Snapshot.Problem == Problem.Permission
                 ? ($"{rest}Your account needs {feed.Source.Needs}.", "Check permissions")
                 : (rest + feed.Snapshot.Error, "Check connection");
-            yield return new(false, title, detail, action, page) { Key = key, Again = "the next time it stops updating" };
+            yield return new(false, title, detail, action, page) { Key = key, Again = Again.Update };
         }
 
         // A first failure is retried within a minute, so only one that lasts is worth mentioning.
@@ -508,7 +589,7 @@ public sealed class Dashboard
                 $"{rest}Showing the last known {Join(unavailable)} from {clock.When(unavailable.Min(feed => feed.Snapshot.SucceededAt.Value))}.",
                 "Retry now", null)
             {
-                Again = "the next time it's unavailable",
+                Again = Again.Update,
                 Retry = (candidate, source) => candidate.Id == connection.Id && IsFailing(candidate, source)
             };
         }
@@ -536,7 +617,7 @@ public sealed class Dashboard
                 $"Browsers {(isOver ? "" : "will ")}warn visitors away until it's renewed.", "Open site", site.Url)
             {
                 Key = $"{host} certificate {verb}",
-                Again = AfterExpiry(isOver)
+                Again = isOver ? Again.Expired : Again.Expiring
             };
             if (isOver)
             {
@@ -546,7 +627,7 @@ public sealed class Dashboard
         }
         if (!site.IsUp)
         {
-            yield return new(true, $"{host} is down.", $"Visitors get {site.Problem}.", "Open site", site.Url) { Again = "the next time it goes down" };
+            yield return new(true, $"{host} is down.", $"Visitors get {site.Problem}.", "Open site", site.Url) { Again = Again.Site };
         }
     }
 
@@ -557,13 +638,13 @@ public sealed class Dashboard
         var action = $"Open {(row.Feed.Provider is Apple ? "App Store Connect" : "Play Console")}";
         if (app.State == ReleaseState.Rejected)
         {
-            yield return new(true, $"{app.Name} {app.Next} was rejected.", detail, action, app.Url) { Again = "the next time it's rejected" };
+            yield return new(true, $"{app.Name} {app.Next} was rejected.", detail, action, app.Url) { Again = Again.Rejected };
         }
         if (app.State == ReleaseState.Approved)
         {
             yield return new(false, $"{app.Name} {app.Next} is approved and waiting for you to release it.", detail, action, app.Url)
             {
-                Again = "the next time a version is waiting for you"
+                Again = Again.Approved
             };
         }
     }
@@ -577,7 +658,7 @@ public sealed class Dashboard
         {
             // Each failure is a new one, also when it's the same build that ran again.
             Key = $"{build.Url} {build.At:O}",
-            Again = "the next time it fails",
+            Again = Again.Build,
             Build = new(build, row.Feed)
         });
 
@@ -593,7 +674,7 @@ public sealed class Dashboard
             yield return new(true, "Your GitHub plan's Actions minutes are used up.",
                 $"Builds in private repositories stop or cost extra. You get new minutes {next}.", "Open billing", minutes.Url)
             {
-                Again = "when next month's run low"
+                Again = Again.NoMinutes
             };
         }
         else if (minutes.Percent >= NearlyUsed)
@@ -602,7 +683,7 @@ public sealed class Dashboard
                 $"Once they're used up, builds in private repositories stop or cost extra. You get new ones {next}.", "Open billing", minutes.Url)
             {
                 Key = "GitHub Actions minutes",
-                Again = "when they're used up, or when next month's run low"
+                Again = Again.Minutes
             };
         }
     }
@@ -612,7 +693,7 @@ public sealed class Dashboard
             $"That's over your {spent with { Amount = line.Budget }} budget.", "Change budget", line.Url)
         {
             Key = $"{line.Name} budget",
-            Again = "the next time you go over, such as next month"
+            Again = Again.Budget
         });
 
     IEnumerable<Alert> RenewalAlerts(RenewalLine line)
@@ -624,10 +705,8 @@ public sealed class Dashboard
             yield return new(isOver, $"{line.Name} {verb} {clock.Until(line.Date)}.", line.Impact, line.Action, line.Url)
             {
                 Key = $"{line.Name} {verb} {line.Date:O}",
-                Again = AfterExpiry(isOver)
+                Again = isOver ? Again.Expired : Again.Expiring
             };
         }
     }
-
-    static string AfterExpiry(bool isOver) => isOver ? "the next time it's about to expire" : "once it has expired";
 }

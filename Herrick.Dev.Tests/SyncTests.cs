@@ -20,6 +20,7 @@ public sealed partial class SyncTests : IAsyncDisposable
             """);
         app.Providers.Answer("/actions/workflows", """{"workflows":[]}""");
         app.Providers.Answer("/settings/billing/usage", """{"usageItems":[]}""");
+        app.Providers.Answer("/notifications", "[]");
         app.Providers.Answer("brightdata.com/status", """{"customer":"example"}""");
         app.Providers.Answer("/customer/balance", """{"balance":50}""");
         app.Providers.Answer("/costs/export/json", "{}");
@@ -167,7 +168,7 @@ public sealed partial class SyncTests : IAsyncDisposable
         app.Providers.Answer("/user/repos", answer);
         var dashboard = await app.SyncAfter(TimeSpan.FromMinutes(5));
         Assert.Single(dashboard.Repos);
-        Assert.Equal("Spending is current. GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
+        Assert.Equal("Notifications and spending are current. GitHub sent an answer Herrick.Dev doesn't understand.", Assert.Single(dashboard.Alerts).Detail);
     }
 
     [Theory]

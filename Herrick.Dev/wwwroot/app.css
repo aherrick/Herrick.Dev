@@ -54,7 +54,7 @@ form p { margin-top: 4px; }
 
 .repos a, .runners a { text-decoration: none; }
 .repos a:hover, .runners a:hover { text-decoration: underline; }
-td.wrap { white-space: normal; }
+.wrap { white-space: normal; }
 td.buttons { display: table-cell; padding-top: 2px; padding-bottom: 2px; text-align: right; }
 .figures { max-width: 560px; }
 /* What makes up the amount above it. */
