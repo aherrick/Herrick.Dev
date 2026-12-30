@@ -23,7 +23,7 @@
 <main>
     @if (dashboard is not null)
     {
-        <CascadingValue Value="dashboard">@Body</CascadingValue>
+        <CascadingValue Value="dashboard"><TabWatch>@Body</TabWatch></CascadingValue>
         @if (!isFirstScreen)
         {
             <footer>@Updates.Name · <Anchor Href="@Updates.Repository">GitHub</Anchor></footer>

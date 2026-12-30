@@ -14,12 +14,14 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 
 The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
 
-When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you've seen, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is, or see them all on the connection's page.
+When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you're done with, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is, or see them all on the connection's page.
 
 **Info** is for what you may want to know though nothing's wrong. You get a Windows notification for that too, and dismiss it the same way. It's all from GitHub so far:
 
 - **About you:** where someone mentioned you, assigned you or asked for your review, and what's new in the pull requests and issues you opened. Each one goes away once you've read it on GitHub, and comes back when something else happens there. Dismissing it doesn't mark it as read on GitHub.
 - **In your repositories:** the open pull requests and issues of other people, whether you watch the repository on GitHub or not. Those of bots, such as Dependabot, stay out. Each one goes away once it's closed, and comes back when someone else comments on it, even if you've closed it.
+
+**Needs attention** and **Info** are folded, with only how many things are on them, until something new comes in. Then that one is open, and once you've had it in front of you, it's folded again the next time you come to the page. Click a title to open or fold one yourself.
 
 ## Settings
 

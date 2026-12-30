@@ -1,0 +1,41 @@
+@* Knows whether the user has the page in front of them, for what's on it. *@
+@inject IJSRuntime Browser
+
+<CascadingValue Value="this">@ChildContent</CascadingValue>
+
+@code {
+    [Parameter] public RenderFragment ChildContent { get; set; }
+
+    /// <summary>The page's tab is the one that shows.</summary>
+    public bool IsHere { get; private set; }
+
+    /// <summary>The user went elsewhere. Following a link from here doesn't count, as they come back from that.</summary>
+    public bool IsAway { get; private set; } = true;
+
+    // Not any sooner, as the page is drawn once before it's connected to the browser.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+        try
+        {
+            var script = await Browser.InvokeAsync<IJSObjectReference>("import", "./Components/TabWatch.razor.js");
+            await script.InvokeVoidAsync("watch", DotNetObjectReference.Create(this));
+        }
+        catch (JSDisconnectedException)
+        {
+            // It was closed right away.
+        }
+    }
+
+    /// <summary>The page's tab came to the front or went to the back.</summary>
+    /// <param name="isFollowing">That's because the user followed a link to somewhere else.</param>
+    [JSInvokable]
+    public void Turn(bool isHere, bool isFollowing)
+    {
+        (IsHere, IsAway) = (isHere, !isHere && !isFollowing);
+        StateHasChanged();
+    }
+}

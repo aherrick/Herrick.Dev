@@ -122,3 +122,10 @@ public sealed class DismissedAlert
     /// <summary>What it's about, as its <see cref="Services.Alert.Key"/> says it.</summary>
     public string Key { get; set; }
 }
+
+/// <summary>An alert the user has seen. It's kept for as long as it's there.</summary>
+public sealed class SeenAlert
+{
+    /// <summary>The same as for one that's dismissed.</summary>
+    public string Key { get; set; }
+}

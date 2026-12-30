@@ -193,7 +193,7 @@ public sealed class GitHubTests : IAsyncDisposable
         ended = ["2026-12-15T14:05:00Z"];
         await Connect();
         await app.Start();
-        Assert.Contains("! Needs attention Release failed in ada/repo-1. Its latest run on main was 9:05 AM. "
+        Assert.Contains("! Needs attention 1 Release failed in ada/repo-1. Its latest run on main was 9:05 AM. "
             + "This goes away when it passes, or after a week. Run again Open build Dismiss", await app.Read("/"));
         using var http = new HttpClient();
         Assert.Contains("title=\"Shows again the next time it fails.\"", await http.GetStringAsync(app.Url));
@@ -464,8 +464,8 @@ public sealed class GitHubTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(1600, "! Needs attention Dismiss all Release failed in ada/repo-1.")]
-    [InlineData(2000, "✕ Needs attention Dismiss all Your GitHub plan's Actions minutes are used up.")]
+    [InlineData(1600, "! Needs attention 2 Dismiss all Release failed in ada/repo-1.")]
+    [InlineData(2000, "✕ Needs attention 2 Dismiss all Your GitHub plan's Actions minutes are used up.")]
     public async Task TheTitleHasTheSignOfTheWorst(int minutes, string expected)
     {
         plan = "free";

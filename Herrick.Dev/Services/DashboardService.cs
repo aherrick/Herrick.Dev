@@ -25,6 +25,7 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
                 .OrderByDescending(r => r.At).Take(ReleasesShown).ToListAsync(),
             connections.Alerts,
             await db.DismissedAlerts.Select(dismissed => dismissed.Key).ToHashSetAsync(),
+            await db.SeenAlerts.Select(seen => seen.Key).ToHashSetAsync(),
             clock);
     }
 
@@ -40,13 +41,26 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
         sync.NotifyChanged();
     }
 
-    /// <summary>Forgets what was dismissed and has gone away, so that it's new if it comes back.</summary>
-    public async Task ForgetDismissed(CancellationToken ct)
+    /// <summary>Notes that the user has seen alerts, so that they're no longer new. They stay on the dashboard.</summary>
+    public async Task See(IEnumerable<Alert> alerts)
     {
-        await using var db = await databases.CreateDbContextAsync(ct);
-        if (await db.DismissedAlerts.AnyAsync(ct) && (await Load()).Over is { Count: > 0 } over)
+        await using var db = await databases.CreateDbContextAsync();
+        foreach (var alert in alerts)
         {
+            // It can be on two pages at once.
+            await db.Database.ExecuteSqlAsync($"INSERT OR IGNORE INTO SeenAlerts VALUES ({alert.Key})");
+        }
+        sync.NotifyChanged();
+    }
+
+    /// <summary>Forgets what was seen or dismissed and has gone away, so that it's new if it comes back.</summary>
+    public async Task ForgetWhatsOver(CancellationToken ct)
+    {
+        if ((await Load()).Over is { Count: > 0 } over)
+        {
+            await using var db = await databases.CreateDbContextAsync(ct);
             await db.DismissedAlerts.Where(dismissed => over.Contains(dismissed.Key)).ExecuteDeleteAsync(ct);
+            await db.SeenAlerts.Where(seen => over.Contains(seen.Key)).ExecuteDeleteAsync(ct);
         }
     }
 }

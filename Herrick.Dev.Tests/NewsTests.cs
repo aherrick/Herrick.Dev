@@ -83,7 +83,7 @@ public sealed class NewsTests : IAsyncDisposable
         Credits(4);
         await NewsAfter(TimeSpan.FromHours(1));
         await app.Start();
-        Assert.Contains("! Needs attention X has $4.00 left. That's under your $5.00 warning. Its requests stop when it runs out. Add funds Dismiss",
+        Assert.Contains("! Needs attention 1 X has $4.00 left. That's under your $5.00 warning. Its requests stop when it runs out. Add funds Dismiss",
             await app.Read("/"));
         var alert = Assert.Single((await app.Dashboard()).Alerts);
         await app.Get<DashboardService>().Dismiss(alert);
@@ -132,7 +132,7 @@ public sealed class NewsTests : IAsyncDisposable
         Assert.DoesNotContain("Dismiss all", await app.Read("/"));
         app.Providers.IsOffline = true;
         var alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
-        Assert.Contains("! Needs attention Dismiss all This PC is offline. Showing what was last saved. Checks carry on once it's back. "
+        Assert.Contains("! Needs attention 2 Dismiss all This PC is offline. Showing what was last saved. Checks carry on once it's back. "
             + "Retry now Dismiss X has $4.00 left.", await app.Read("/"));
         await app.Get<DashboardService>().Dismiss(alerts);
         Assert.DoesNotContain("attention", await app.Read("/"));
@@ -143,6 +143,145 @@ public sealed class NewsTests : IAsyncDisposable
         Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
         app.Providers.IsOffline = true;
         Assert.Equal("This PC is offline.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
+    }
+
+    [Fact]
+    public async Task WhatNeedsAttentionIsClosedOnceSeenUntilThereIsSomethingNew()
+    {
+        // The next card comes right after the title of one that's closed.
+        const string Open = "! Needs attention 1 X has $4.00 left.", Closed = "! Needs attention 1 Spending";
+        await ConnectX();
+        Credits(4);
+        var alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
+        await app.Start();
+        Assert.Contains(Open, await app.Read("/"));
+        // The page can have been in a tab behind another, so that it was asked for says nothing.
+        Assert.Contains(Open, await app.Read("/"));
+        await app.Get<DashboardService>().See(alerts);
+        // Another page can have shown it too.
+        await app.Get<DashboardService>().See(alerts);
+        Assert.Contains(Closed, await app.Read("/"));
+        // It's still low, whatever the amount.
+        await app.Restart();
+        Credits(3);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await app.Start();
+        Assert.Contains(Closed, await app.Read("/"));
+
+        // What was seen is there too when something else is new.
+        for (var outage = 1; outage <= 2; outage++)
+        {
+            app.Providers.IsOffline = true;
+            alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
+            Assert.Equal([true, false], alerts.Select(alert => alert.IsNew));
+            Assert.Contains("! Needs attention 2 Dismiss all This PC is offline.", await app.Read("/"));
+            await app.Get<DashboardService>().See(alerts);
+            Assert.Contains("! Needs attention 2 Spending", await app.Read("/"));
+            app.Providers.IsOffline = false;
+            await app.SyncAfter(TimeSpan.FromHours(1));
+            Assert.Contains(Closed, await app.Read("/"));
+        }
+
+        // Once there was enough again, running low is new.
+        Credits(25);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Credits(4);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        Assert.Contains(Open, await app.Read("/"));
+    }
+
+    async Task<List<string>> New() => [.. (await app.Dashboard()).Alerts.Where(alert => alert.IsNew).Select(alert => alert.Title)];
+
+    // It takes a second in front of the user.
+    async Task IsSeen()
+    {
+        await TestApp.Until(async () => (await New()).Count == 0);
+        Assert.Empty(await New());
+    }
+
+    async Task IsNotSeen(string title)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(1.3));
+        Assert.Equal([title], await New());
+    }
+
+    [Fact]
+    public async Task WhatIsNewStaysOpenUntilItWasInFrontOfTheUserAndIsClosedTheNextTime()
+    {
+        const string Open = "! Needs attention 1 X has $4.00 left.", Closed = "! Needs attention 1 Spending";
+        await ConnectX();
+        Credits(4);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        // The user goes on to another page right away.
+        await using (var brief = await OpenHome.In(app))
+        {
+            await brief.Turn(isHere: true);
+        }
+        await using var home = await OpenHome.In(app);
+        await home.Says(Open);
+        // The page is behind another, and the user passes by on the way to a third.
+        await home.Turn(isHere: true);
+        await home.Turn(isHere: false);
+        await IsNotSeen("X has $4.00 left.");
+        await home.Says(Open);
+
+        await home.Turn(isHere: true);
+        await IsSeen();
+        // It doesn't close while they're reading it, whatever changes.
+        Credits(3);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await home.Says("! Needs attention 1 X has $3.00 left.");
+        await home.Turn(isHere: false);
+        await home.Says(Closed);
+        await home.Turn(isHere: true);
+        await home.Says(Closed);
+    }
+
+    [Fact]
+    public async Task FollowingALinkLeavesTheCardOpenWithoutSeeingWhatComesInMeanwhile()
+    {
+        const string Both = "! Needs attention 2 Dismiss all This PC is offline.";
+        await ConnectX();
+        Credits(4);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await using var home = await OpenHome.In(app);
+        await home.Turn(isHere: true);
+        await IsSeen();
+        await home.Turn(isHere: false, isFollowing: true);
+        Credits(3);
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await home.Says("! Needs attention 1 X has $3.00 left.");
+        app.Providers.IsOffline = true;
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await home.Says(Both);
+        await IsNotSeen("This PC is offline.");
+        await home.Turn(isHere: true);
+        await home.Says(Both);
+        await IsSeen();
+        await home.Turn(isHere: false);
+        await home.Says("! Needs attention 2 Spending");
+
+        // What opened the card can be over before anyone looks.
+        app.Providers.IsOffline = false;
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        app.Providers.IsOffline = true;
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await home.Says(Both);
+        app.Providers.IsOffline = false;
+        await app.SyncAfter(TimeSpan.FromHours(1));
+        await home.Says("! Needs attention 1 Spending");
+    }
+
+    [Fact]
+    public async Task WhatWasSeenIsNotNewAfterBeingOffline()
+    {
+        await ConnectX();
+        Refuse();
+        await app.Get<DashboardService>().See((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
+        app.Providers.IsOffline = true;
+        Assert.Equal("This PC is offline.", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).Title);
+        app.Providers.IsOffline = false;
+        Assert.False(Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts).IsNew);
     }
 
     [Fact]

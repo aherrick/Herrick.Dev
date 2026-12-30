@@ -57,7 +57,7 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--grid);
 .head > :last-child:not(:first-child) { margin-left: auto; }
 .head:has(> .freshness) { flex-wrap: nowrap; }
 h2 > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--ink-2); }
-h2 > .state > .badge { margin-top: 3px; }
+h2 .state > .badge { margin-top: 3px; }
 /* It's balanced, or a time that takes two lines could have only its AM on the second. */
 .freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; text-wrap: balance; }
 .value { margin-right: 8px; font-size: 28px; font-weight: 600; line-height: 1.3; }
@@ -130,13 +130,22 @@ thead th { color: var(--ink-2); font-size: 12px; font-weight: 600; }
 tbody th { font-weight: 500; }
 .figures th:not(:first-child), .figures td:not(:first-child), .amount { text-align: right; padding-left: 24px; }
 
-/* What's folded away. A part of a card says in gray what it is. In a list, it's the name of the row that opens it, a .fold. */
+/* What's folded away. A part of a card says in gray what it is. In a list, it's the name of the row that opens it, a .fold.
+   A card with what you only have to see once folds as a whole. Its title is a .fold then, with how many things are on it in
+   gray. It's open while there's something new on it, and closed the next time. */
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--ink-2); }
 .fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
 .fold:hover { background: none; text-decoration: underline; }
 .fold::before { content: "▸"; display: inline-block; width: 20px; }
 .fold[aria-expanded="true"]::before, [open] > summary > .fold::before { content: "▾"; }
+/* All of the card's top opens it. It's as high as a button, so that the title stays where it is when there's one beside it. */
+h2:has(> .fold) { flex: 1; }
+h2 > .fold { display: flex; gap: 8px; width: 100%; padding: 5.5px 0; font-weight: inherit; }
+h2 > .fold::before { width: 12px; }
+h2 > .fold > .muted { font-weight: 400; }
+h2 > .fold:hover { text-decoration: none; }
+h2 > .fold:hover > .state > :last-child { text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce) {
     .icon:disabled svg { animation: none; }

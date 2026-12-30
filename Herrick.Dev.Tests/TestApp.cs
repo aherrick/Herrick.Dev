@@ -3,14 +3,22 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Herrick.Dev.Components;
+using Herrick.Dev.Components.Layout;
+using Herrick.Dev.Components.Pages;
 using Herrick.Dev.Data;
 using Herrick.Dev.Providers;
 using Herrick.Dev.Services;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 // Every test has an app, a port and a data folder of its own, so they can all run at once.
 [assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.All)]
@@ -142,8 +150,20 @@ public sealed partial class TestApp : IAsyncDisposable
             var drawn = await http.GetStringAsync(file.Key);
             Assert.All(file, icon => Assert.Contains($"<symbol id=\"{icon}\"", drawn));
         }
-        var text = Markup().Replace(WebUtility.HtmlDecode(html), " ");
-        return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return TextOf(html);
+    }
+
+    /// <summary>What a page says, without its markup.</summary>
+    public static string TextOf(string html) =>
+        string.Join(' ', Markup().Replace(WebUtility.HtmlDecode(html), " ").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Gives what takes a moment the time it needs, however busy the PC is.</summary>
+    public static async Task Until(Func<Task<bool>> isSo)
+    {
+        for (var tries = 0; tries < 200 && !await isSo(); tries++)
+        {
+            await Task.Delay(50);
+        }
     }
 
     /// <summary>Closes the app and opens it again with the same data.</summary>
@@ -193,6 +213,64 @@ public sealed partial class TestApp : IAsyncDisposable
     sealed class FakeNetwork(FakeProviders providers) : Network
     {
         public override bool IsOffline => providers.IsOffline;
+    }
+}
+
+/// <summary>
+/// The Home page for as long as it's open, when it changes by itself. There's no browser, so the test says when its tab comes
+/// to the front or goes to the back.
+/// </summary>
+public sealed class OpenHome : IAsyncDisposable
+{
+    readonly AsyncServiceScope scope;
+    readonly HtmlRenderer renderer;
+    HtmlRootComponent page;
+    Inside inside;
+
+    OpenHome(TestApp app)
+    {
+        scope = app.Get<IServiceScopeFactory>().CreateAsyncScope();
+        renderer = new(scope.ServiceProvider, app.Get<ILoggerFactory>());
+        ((IHostEnvironmentNavigationManager)scope.ServiceProvider.GetRequiredService<NavigationManager>()).Initialize($"{app.Url}/", $"{app.Url}/");
+    }
+
+    public static async Task<OpenHome> In(TestApp app)
+    {
+        var home = new OpenHome(app);
+        RenderFragment body = builder =>
+        {
+            builder.OpenComponent<Home>(0);
+            builder.CloseComponent();
+            builder.OpenComponent<Inside>(1);
+            builder.AddComponentReferenceCapture(2, inside => home.inside = (Inside)inside);
+            builder.CloseComponent();
+        };
+        home.page = await home.renderer.Dispatcher.InvokeAsync(() => home.renderer.RenderComponentAsync<MainLayout>(
+            ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(MainLayout.Body)] = body })));
+        return home;
+    }
+
+    public Task Turn(bool isHere, bool isFollowing = false) => renderer.Dispatcher.InvokeAsync(() => inside.Tab.Turn(isHere, isFollowing));
+
+    public Task<string> Read() => renderer.Dispatcher.InvokeAsync(() => TestApp.TextOf(page.ToHtmlString()));
+
+    /// <summary>Waits for the page to say something, as it takes a moment to change.</summary>
+    public async Task Says(string expected)
+    {
+        await TestApp.Until(async () => (await Read()).Contains(expected));
+        Assert.Contains(expected, await Read());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await renderer.DisposeAsync();
+        await scope.DisposeAsync();
+    }
+
+    // Is on the page to get hold of what's around it.
+    sealed class Inside : ComponentBase
+    {
+        [CascadingParameter] public TabWatch Tab { get; set; }
     }
 }
 

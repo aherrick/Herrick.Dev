@@ -1,4 +1,6 @@
-@* A card with what to look at: what each one is, what to do about it, and a way to dismiss it until it happens again. *@
+@* A card with what to look at: what each one is, what to do about it, and a way to dismiss it until it happens again. It's
+   closed unless there's something on it that the user hasn't seen yet. *@
+@implements IDisposable
 @inject DashboardService Dashboards
 
 @if (Alerts.Count == 0)
@@ -8,46 +10,92 @@
 
 <section class="card">
     <div class="head">
-        <h2><Badge Kind="@kind">@Title</Badge></h2>
-        @if (Alerts.Count > 1)
+        <h2>
+            <button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="Fold">
+                <Badge Kind="@kind">@Title</Badge>
+                <span class="muted">@Alerts.Count</span>
+            </button>
+        </h2>
+        @if (isOpen && Alerts.Count > 1)
         {
             <button type="button" title="Each one only shows again when @Again." @onclick="() => Dashboards.Dismiss(Alerts)">Dismiss all</button>
         }
     </div>
-    <ul class="rows alerts">
-        @foreach (var alert in Alerts)
-        {
-            <li>
-                <div>
-                    <strong>@alert.Title</strong><br />
-                    <span class="muted">@alert.Detail</span>
-                </div>
-                <div class="buttons">
-                    @if (alert.Retry is not null)
-                    {
-                        <SyncButton @key="alert.Title" Label="@alert.Action" Wanted="alert.Retry" />
-                    }
-                    @if (alert.Build is not null)
-                    {
-                        <RunAgainButton @key="alert.Build.Item.Url" Build="alert.Build" />
-                    }
-                    @if (alert.Url is not null)
-                    {
-                        <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
-                    }
-                    <button type="button" title="Shows again @(alert.Again)." @onclick="() => Dashboards.Dismiss(alert)">Dismiss</button>
-                </div>
-            </li>
-        }
-    </ul>
+    @if (isOpen)
+    {
+        <ul class="rows alerts">
+            @foreach (var alert in Alerts)
+            {
+                <li>
+                    <div>
+                        <strong>@alert.Title</strong><br />
+                        <span class="muted">@alert.Detail</span>
+                    </div>
+                    <div class="buttons">
+                        @if (alert.Retry is not null)
+                        {
+                            <SyncButton @key="alert.Title" Label="@alert.Action" Wanted="alert.Retry" />
+                        }
+                        @if (alert.Build is not null)
+                        {
+                            <RunAgainButton @key="alert.Build.Item.Url" Build="alert.Build" />
+                        }
+                        @if (alert.Url is not null)
+                        {
+                            <Anchor Href="@alert.Url" Class="button">@alert.Action</Anchor>
+                        }
+                        <button type="button" title="Shows again @(alert.Again)." @onclick="() => Dashboards.Dismiss(alert)">Dismiss</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
 </section>
 
 @code {
+    [CascadingParameter] public TabWatch Tab { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; }
     [Parameter, EditorRequired] public List<Alert> Alerts { get; set; }
     /// <summary>What has to happen for one of them to show again, whichever it is.</summary>
     [Parameter, EditorRequired] public string Again { get; set; }
 
+    readonly CancellationTokenSource leaving = new();
+    bool isOpen;
+
     // The title's badge is for all of them, so it's as bad as the worst.
     string kind => Alerts.Exists(alert => alert.IsCritical) ? "critical" : Alerts.Exists(alert => alert.IsInfo) ? "info" : "warning";
+
+    bool isAnyNew => Alerts.Exists(alert => alert.IsNew);
+
+    // It never closes by itself while the user is here, only for the next time.
+    protected override async Task OnParametersSetAsync()
+    {
+        isOpen = isAnyNew || (isOpen && !Tab.IsAway);
+        if (isAnyNew && Tab.IsHere)
+        {
+            // Passing by on the way to another tab or page isn't seeing it.
+            await Task.Delay(TimeSpan.FromSeconds(1), leaving.Token);
+            if (Tab.IsHere)
+            {
+                await See();
+            }
+        }
+    }
+
+    // Whoever closes it has seen what's on it.
+    async Task Fold()
+    {
+        isOpen = !isOpen;
+        await See();
+    }
+
+    async Task See()
+    {
+        if (isAnyNew)
+        {
+            await Dashboards.See(Alerts.FindAll(alert => alert.IsNew));
+        }
+    }
+
+    public void Dispose() => leaving.Cancel();
 }

@@ -99,7 +99,8 @@ public sealed partial class ServerTests : IAsyncLifetime
     {
         var folder = Path.GetFullPath("../../Herrick.Dev/Components", ThisFile());
         var pages = Directory.GetFiles(folder, "*.razor", SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
-        Assert.All(pages, page => Assert.DoesNotMatch("<h2(?!><(Icon|Badge) )", page));
+        // The title of a card that folds is a button, which has it.
+        Assert.All(pages, page => Assert.DoesNotMatch("<h2(?!>(\\s*<button [^<]*class=\"fold\"[^<]*)?<(Icon|Badge) )", page));
         var drawn = Drawn().Matches(await http.GetStringAsync($"{app.Url}/icons.svg")).Select(icon => icon.Groups[1].Value);
         var used = pages.SelectMany(page => Used().Matches(page)).Select(icon => icon.Groups[1].Value);
         var logos = app.Get<IEnumerable<Provider>>().Select(provider => provider.Id);

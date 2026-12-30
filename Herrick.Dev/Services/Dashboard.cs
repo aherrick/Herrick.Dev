@@ -31,6 +31,9 @@ public sealed record Alert(bool IsCritical, string Title, string Detail, string 
     /// <summary>When it shows again once it's dismissed, to complete "Shows again".</summary>
     public required string Again { get; init; }
 
+    /// <summary>The user hasn't seen it yet.</summary>
+    public bool IsNew { get; init; }
+
     /// <summary>The sources to sync again, when trying again is the thing to do.</summary>
     public Func<Connection, Source, bool> Retry { get; init; }
 
@@ -131,8 +134,9 @@ public sealed class Dashboard
     /// <param name="releases">The latest changes, the newest first.</param>
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
     /// <param name="dismissed">The keys of those the user dismissed.</param>
+    /// <param name="seen">The keys of those the user has seen.</param>
     public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
-        List<ReleaseChange> releases, List<Alert> alerts, HashSet<string> dismissed, Clock clock)
+        List<ReleaseChange> releases, List<Alert> alerts, HashSet<string> dismissed, HashSet<string> seen, Clock clock)
     {
         this.clock = clock;
         this.providers = [.. providers];
@@ -154,10 +158,11 @@ public sealed class Dashboard
             .Select(reading => new Row<BalanceReading>(reading, line.Feed))).OrderByDescending(row => row.Item.At)];
         Spending = FindSpending(costs, balances);
         Trend = FindTrend();
-        List<Alert> all = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical), .. FindInfo()];
+        List<Alert> all = [.. alerts.Concat(FindAlerts()).OrderByDescending(alert => alert.IsCritical).Concat(FindInfo())
+            .Select(alert => alert with { IsNew = !seen.Contains(alert.Key) })];
         Alerts = all.FindAll(alert => !alert.IsInfo && !dismissed.Contains(alert.Key));
         Info = all.FindAll(alert => alert.IsInfo && !dismissed.Contains(alert.Key));
-        Over = [.. dismissed.Except(all.Select(alert => alert.Key)).Except(FindUndecided())];
+        Over = [.. dismissed.Union(seen).Except(all.Select(alert => alert.Key)).Except(FindUndecided())];
     }
 
     public List<Connection> Connections { get; }
@@ -179,7 +184,7 @@ public sealed class Dashboard
     /// <summary>What the user may want to know and didn't dismiss, though nothing's wrong. The newest comes first.</summary>
     public List<Alert> Info { get; }
 
-    /// <summary>The keys of what the user dismissed and has gone away since. If it comes back, that's new.</summary>
+    /// <summary>The keys of what the user saw or dismissed and has gone away since. If it comes back, that's new.</summary>
     public List<string> Over { get; }
 
     public List<Row<AppRelease>> Apps { get; }
