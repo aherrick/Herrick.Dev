@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Herrick.Dev.Data;
@@ -10,7 +12,7 @@ namespace Herrick.Dev.Providers;
 /// see both, and nobody has to set up more than they use. Google has no API for costs: it exports them to BigQuery, so
 /// spending needs that export.
 /// </summary>
-public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : Provider
+public sealed partial class Google(Api api, GoogleKey key, Logos logos, TimeProvider time) : Provider
 {
     const string Console = "https://console.cloud.google.com";
     const string PlayConsole = "https://play.google.com/console";
@@ -22,6 +24,9 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
     // An app that isn't in production yet shows the widest test it's in.
     static readonly (string Track, string Name)[] Tests =
         [("beta", "open testing"), ("alpha", "closed testing"), ("internal", "internal testing")];
+
+    // The address of each app's icon, and when that was last looked up.
+    readonly ConcurrentDictionary<string, (string Icon, DateTimeOffset At)> icons = [];
 
     public override string Id => "google";
 
@@ -96,7 +101,7 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
         var apps = await Apps(access, ct);
         return new()
         {
-            Apps = [.. await Task.WhenAll(apps.Where(app => access.Tracks(app.Id)).Select(app => Release(app, access, ct)))],
+            Apps = [.. await Task.WhenAll(apps.Where(app => access.Tracks(app.Id)).Select(async app => await WithIcon(await Release(app, access, ct), ct)))],
             Note = apps.Count == 0 ? "No apps yet" : null
         };
     }
@@ -155,6 +160,33 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
 
     static AppRelease Row(Choice app, string live, string next, ReleaseState state, string detail) =>
         new(app.Id, app.Name, "Google Play", live, next, state, detail, PlayConsole);
+
+    // An app that isn't live has no page in the store yet.
+    async Task<AppRelease> WithIcon(AppRelease app, CancellationToken ct) => app.Live is not null && await Icon(app.Id, ct) is { } icon
+        ? app with { Icon = $"{icon}=s64", Logo = await logos.Of($"{icon}=s512", ct) }
+        : app;
+
+    // Google's API only gives it to whoever opens a draft of the store listing, which would be more than reading. So it's the
+    // one on the app's page in the store. That page is large, so it's read once a day.
+    async Task<string> Icon(string app, CancellationToken ct)
+    {
+        var (icon, at) = icons.GetValueOrDefault(app);
+        if (time.GetUtcNow() - at < TimeSpan.FromDays(1))
+        {
+            return icon;
+        }
+        try
+        {
+            var found = StoreIcon().Match(Encoding.UTF8.GetString(await api.Download($"https://play.google.com/store/apps/details?id={app}", ct)));
+            icon = found.Success ? found.Groups[1].Value : icon;
+            icons[app] = (icon, time.GetUtcNow());
+        }
+        // The releases matter more, and it's tried again along with the next ones.
+        catch (ProviderException)
+        {
+        }
+        return icon;
+    }
 
     // The newest release first.
     async Task<List<JsonNode>> Track(Choice app, string track, Access access, CancellationToken ct)
@@ -219,6 +251,10 @@ public sealed partial class Google(Api api, GoogleKey key, TimeProvider time) : 
             CostsSince = since
         };
     }
+
+    // Its size follows after an equals sign.
+    [GeneratedRegex("""<meta property="og:image" content="(https://play-lh\.googleusercontent\.com/[^"=]+)""")]
+    private static partial Regex StoreIcon();
 
     [GeneratedRegex(@"^[a-z][a-z0-9-]+\.\w+$")]
     private static partial Regex DatasetId();

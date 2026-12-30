@@ -48,6 +48,7 @@ public static class Server
         services.AddSingleton<HttpMessageHandler>(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
         services.AddSingleton<Network>();
         services.AddSingleton<Api>();
+        services.AddSingleton<Logos>();
         services.AddSingleton<GoogleKey>();
         services.AddSingleton<Cli>();
         // The order they're offered in.

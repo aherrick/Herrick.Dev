@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Herrick.Dev.Data;
@@ -6,11 +5,8 @@ using Herrick.Dev.Data;
 namespace Herrick.Dev.Providers;
 
 /// <summary>App Store versions and reviews, signing certificates and provisioning profiles, from App Store Connect.</summary>
-public sealed class Apple(Api api, TimeProvider time) : Provider
+public sealed class Apple(Api api, Logos logos, TimeProvider time) : Provider
 {
-    // By the icon's address, which is another one once the icon changes.
-    readonly ConcurrentDictionary<string, string> logos = [];
-
     public override string Id => "apple";
 
     public override string Name => "Apple";
@@ -84,26 +80,9 @@ public sealed class Apple(Api api, TimeProvider time) : Provider
             return default;
         }
         // Apple never makes one larger than it is, so this gives all there is to cut the logo out of.
-        return (At(64), await LogoOf(At(512), ct));
+        return (At(64), await logos.Of(At(512), ct));
 
         string At(int size) => address.Replace("{w}x{h}", $"{size}x{size}").Replace("{f}", "png");
-    }
-
-    async Task<string> LogoOf(string icon, CancellationToken ct)
-    {
-        if (logos.TryGetValue(icon, out var logo))
-        {
-            return logo;
-        }
-        try
-        {
-            return logos[icon] = Logo.From(await api.Download(icon, ct));
-        }
-        // The releases matter more, and there's still the icon itself.
-        catch (Exception e) when (e is ProviderException or ArgumentException)
-        {
-            return null;
-        }
     }
 
     static AppRelease Release(string id, string name, string url, IGrouping<string, JsonNode> versions, JsonArray included)

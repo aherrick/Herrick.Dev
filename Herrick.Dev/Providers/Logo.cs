@@ -1,9 +1,35 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Numerics;
 
 namespace Herrick.Dev.Providers;
+
+/// <summary>The logos of the icons the stores have. Each is cut out once.</summary>
+public sealed class Logos(Api api)
+{
+    // By the icon's address, which is another one once the icon changes.
+    readonly ConcurrentDictionary<string, string> logos = [];
+
+    /// <summary>What <see cref="Logo.From"/> makes of the icon at an address. Null when it can't be read, too.</summary>
+    public async Task<string> Of(string icon, CancellationToken ct)
+    {
+        if (logos.TryGetValue(icon, out var logo))
+        {
+            return logo;
+        }
+        try
+        {
+            return logos[icon] = Logo.From(await api.Download(icon, ct));
+        }
+        // The releases matter more, and there's still the icon itself.
+        catch (Exception e) when (e is ProviderException or ArgumentException)
+        {
+            return null;
+        }
+    }
+}
 
 /// <summary>Takes the background off an app's icon, which leaves its logo.</summary>
 public static class Logo

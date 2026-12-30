@@ -27,9 +27,14 @@ public sealed class GoogleTests : IAsyncDisposable
         app.Providers.Answer(TokenUrl, """{"access_token":"google-token"}""");
         app.Providers.Answer("apps:search", """{"apps":[{"packageName":"com.example.tides","displayName":"Tides"}]}""");
         app.Providers.Answer("/tracks/", "{}");
+        app.Providers.Answer("play-lh.googleusercontent.com", (_, _) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(LogoTests.Icon()) });
+        StorePage("tides");
     }
 
     public ValueTask DisposeAsync() => app.DisposeAsync();
+
+    void StorePage(string icon) => app.Providers.Answer("play.google.com/store/apps/details?id=com.example.tides",
+        $"""<html><head><meta property="og:image" content="https://play-lh.googleusercontent.com/{icon}=s0-br30"></head></html>""");
 
     static Access Access(string dataset = null) => new()
     {
@@ -97,6 +102,38 @@ public sealed class GoogleTests : IAsyncDisposable
         Track("internal", ("0.9", "PUBLISHED", 9));
         var release = await Release();
         Assert.Equal((null, "0.8", ReleaseState.Testing, "closed testing"), (release.Live, release.Next, release.State, release.Detail));
+        // It has no page in the store to take an icon from.
+        Assert.Null(release.Icon);
+        Assert.DoesNotContain(app.Providers.Requests, url => url.Contains("play.google.com"));
+    }
+
+    [Fact]
+    public async Task TheIconIsTheOneInTheStoreAndIsLookedUpOnceADay()
+    {
+        Track("production", ("2.0", "PUBLISHED", 20));
+        var release = await Release();
+        Assert.Equal("https://play-lh.googleusercontent.com/tides=s64", release.Icon);
+        Assert.StartsWith("data:image/png;base64,", release.Logo);
+
+        StorePage("new");
+        Assert.Equal(release.Icon, Assert.Single((await app.SyncAfter(TimeSpan.FromHours(23))).Apps).Item.Icon);
+        Assert.Single(app.Providers.Requests, url => url.Contains("play.google.com"));
+        Assert.Equal("https://play-lh.googleusercontent.com/new=s64", Assert.Single((await app.SyncAfter(TimeSpan.FromHours(1))).Apps).Item.Icon);
+
+        // The last one stays while there's no other.
+        app.Providers.Answer("play.google.com", "", HttpStatusCode.ServiceUnavailable);
+        Assert.Equal("https://play-lh.googleusercontent.com/new=s64", Assert.Single((await app.SyncAfter(TimeSpan.FromDays(1))).Apps).Item.Icon);
+    }
+
+    [Theory]
+    [InlineData("", HttpStatusCode.NotFound)]
+    [InlineData("<html></html>", HttpStatusCode.OK)]
+    public async Task ReleasesDoNotWaitForAnIcon(string page, HttpStatusCode status)
+    {
+        app.Providers.Answer("play.google.com", page, status);
+        Track("production", ("2.0", "PUBLISHED", 20));
+        var release = await Release();
+        Assert.Equal(("2.0", null, null), (release.Live, release.Icon, release.Logo));
     }
 
     [Fact]
