@@ -1,5 +1,7 @@
-@* Knows whether the user has the page in front of them, for what's on it. *@
+@* Knows whether the user has the page in front of them, for what's on it and for updates. *@
+@implements IDisposable
 @inject IJSRuntime Browser
+@inject Presence Presence
 
 <CascadingValue Value="this">@ChildContent</CascadingValue>
 
@@ -36,6 +38,9 @@
     public void Turn(bool isHere, bool isFollowing)
     {
         (IsHere, IsAway) = (isHere, !isHere && !isFollowing);
+        Presence.Turn(this, isHere);
         StateHasChanged();
     }
+
+    public void Dispose() => Presence.Turn(this, false);
 }

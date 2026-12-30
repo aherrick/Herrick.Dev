@@ -9,10 +9,10 @@ A Windows tray app with a dashboard for the apps, websites and paid services you
 ## Install
 
 1. Get the installer from the [latest release](https://github.com/aherrick/Herrick.Dev/releases/latest): `win-x64` for most PCs, `win-arm64` for ARM ones. Windows may warn that it isn't signed: choose **More info**, then **Run anyway**.
-2. The dashboard opens at `http://localhost:7342`, and the app stays in the tray. Until you connect an account, it contacts nobody.
+2. The dashboard opens at `http://localhost:7342`, and the app stays in the tray. Until you connect an account, all it does online is look for a new version of itself on GitHub.
 3. Choose **Add connection**, or right-click the tray icon, choose **Open settings** and fill in your keys there.
 
-The tray menu also starts the app with Windows and updates it: **Check for updates** gets the newest release and restarts the app.
+New versions install by themselves. The app looks for one when it starts and then every 15 minutes, and restarts to install it once you've been away from the dashboard for 10 minutes. To get it right away, right-click the tray icon and choose **Check for updates**. That menu also starts the app with Windows.
 
 When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you're done with, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is, or see them all on the connection's page.
 

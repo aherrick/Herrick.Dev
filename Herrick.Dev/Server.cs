@@ -68,6 +68,7 @@ public static class Server
         services.AddSingleton<SyncService>();
         services.AddSingleton<Worker>();
         services.AddHostedService(provider => provider.GetRequiredService<Worker>());
+        services.AddSingleton<Presence>();
         services.AddSingleton<Updates>();
         services.AddRazorComponents().AddInteractiveServerComponents();
         configure?.Invoke(services);

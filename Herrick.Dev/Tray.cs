@@ -4,25 +4,27 @@ using System.Drawing;
 using System.Windows.Forms;
 using Herrick.Dev.Services;
 using Microsoft.Win32;
+using Velopack;
 
 namespace Herrick.Dev;
 
 /// <summary>
 /// The tray icon. Click it for the dashboard; right-click for the version, the settings, to start with Windows, update or
-/// exit. It also notifies the user when something new needs attention or is worth knowing.
+/// exit. It also notifies the user when something new needs attention or is worth knowing, and installs new versions.
 /// </summary>
 sealed class Tray : ApplicationContext
 {
     readonly Updates updates;
     readonly DashboardService dashboards;
     readonly News news;
+    readonly ILogger<Tray> log;
     readonly SynchronizationContext ui;
     readonly NotifyIcon icon;
     readonly string name;
 
-    public Tray(AppOptions options, SettingsFile settings, Updates updates, DashboardService dashboards, News news)
+    public Tray(AppOptions options, SettingsFile settings, Updates updates, DashboardService dashboards, News news, ILogger<Tray> log)
     {
-        (this.updates, this.dashboards, this.news) = (updates, dashboards, news);
+        (this.updates, this.dashboards, this.news, this.log) = (updates, dashboards, news, log);
         var menu = new ContextMenuStrip();
         // Creating the first control installs the UI thread's context. A download's progress is posted to it.
         ui = SynchronizationContext.Current;
@@ -56,6 +58,10 @@ sealed class Tray : ApplicationContext
         var timer = new System.Windows.Forms.Timer { Interval = 30_000, Enabled = true };
         timer.Tick += (_, _) => Summarize();
         Summarize();
+        // Every 15 minutes, and when the app starts.
+        var updater = new System.Windows.Forms.Timer { Interval = 900_000, Enabled = true };
+        updater.Tick += (_, _) => UpdateQuietly(update);
+        UpdateQuietly(update);
     }
 
     // The icon's tip has the version, then how much needs attention. What's new also gets a notification.
@@ -70,8 +76,35 @@ sealed class Tray : ApplicationContext
         }
     }
 
-    // Looks for a new version. A notification says when this one is up to date; a new one is offered in a dialog, then
-    // downloaded and installed. Installing exits for the installer, which starts the new version.
+    // Installs a new version without asking, once the user isn't at the dashboard.
+    async void UpdateQuietly(ToolStripMenuItem update)
+    {
+        // The user asked for it in the menu already.
+        if (!update.Enabled)
+        {
+            return;
+        }
+        update.Enabled = false;
+        try
+        {
+            if (await updates.GetReady() is { } version)
+            {
+                Install(version);
+            }
+        }
+        // Most likely there's no internet right now. The next time is soon.
+        catch (Exception e)
+        {
+            log.LogWarning("Looking for a new version failed. {Error}", e.Message);
+        }
+        finally
+        {
+            update.Enabled = true;
+        }
+    }
+
+    // Looks for a new version right away. A notification says when this one is up to date; a new one is offered in a dialog,
+    // then downloaded and installed.
     async Task Update(ToolStripMenuItem update)
     {
         if (updates.Installed is not { } manager)
@@ -95,10 +128,7 @@ sealed class Tray : ApplicationContext
             }
             Notify($"Downloading {version}. Herrick.Dev restarts when it's done.");
             await manager.DownloadUpdatesAsync(found, percent => ui.Post(_ => update.Text = $"Downloading… {percent}%", null));
-            // Installs once this app exits, then starts the new version. Exit straight after: the installer waits only a
-            // minute.
-            manager.WaitExitThenApplyUpdates(found.TargetFullRelease, silent: true, restart: true);
-            ExitThread();
+            Install(found.TargetFullRelease);
         }
         // Whatever went wrong, the version that's running still works.
         catch (Exception e)
@@ -110,6 +140,13 @@ sealed class Tray : ApplicationContext
             update.Text = "Check for updates";
             update.Enabled = true;
         }
+    }
+
+    // Exits for the installer, which then starts the new version. Exit straight after: the installer waits only a minute.
+    void Install(VelopackAsset version)
+    {
+        updates.Installed.WaitExitThenApplyUpdates(version, silent: true, restart: true);
+        ExitThread();
     }
 
     // The Windows dialog that offers a new version: Yes downloads and installs it.
