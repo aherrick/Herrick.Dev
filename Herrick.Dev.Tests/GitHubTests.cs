@@ -193,7 +193,7 @@ public sealed class GitHubTests : IAsyncDisposable
         ended = ["2026-12-15T14:05:00Z"];
         await Connect();
         await app.Start();
-        Assert.Contains("! Needs attention 1 Release failed in ada/repo-1. Its latest run on main was 9:05 AM. "
+        Assert.Contains("! Needs attention 1 Release failed in ada/repo-1. New Its latest run on main was 9:05 AM. "
             + "This goes away when it passes, or after a week. Run again Open build Dismiss", await app.Read("/"));
         using var http = new HttpClient();
         Assert.Contains("title=\"Shows again the next time it fails.\"", await http.GetStringAsync(app.Url));

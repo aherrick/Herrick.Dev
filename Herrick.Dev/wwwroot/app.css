@@ -48,9 +48,12 @@ form p { margin-top: 4px; }
 
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; color: #0b0b0b; background: var(--warning); }
 .tag.off { color: var(--ink-2); background: var(--wash); }
+.tag.new { color: #ffffff; background: var(--accent); }
 
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .alerts li > :last-child { flex: none; }
+/* The space before a tag is the title's, so that a tag on a line of its own starts at the left. */
+.alerts strong { margin-right: 6px; }
 
 .repos a, .runners a { text-decoration: none; }
 .repos a:hover, .runners a:hover { text-decoration: underline; }

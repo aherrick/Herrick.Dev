@@ -21,7 +21,7 @@ When something new needs attention, such as a site that's down, a build that fai
 - **About you:** where someone mentioned you, assigned you or asked for your review, and what's new in the pull requests and issues you opened. Each one goes away once you've read it on GitHub, and comes back when something else happens there. Dismissing it doesn't mark it as read on GitHub.
 - **In your repositories:** the open pull requests and issues of other people, whether you watch the repository on GitHub or not. Those of bots, such as Dependabot, stay out. Each one goes away once it's closed, and comes back when someone else comments on it, even if you've closed it.
 
-**Needs attention** and **Info** are folded, with only how many things are on them, until something new comes in. Then that one is open, and once you've had it in front of you, it's folded again the next time you come to the page. Click a title to open or fold one yourself.
+**Needs attention** and **Info** are folded, with only how many things are on them, until something new comes in. Then that one is open, and what came in has a **New** tag. Once you've had it in front of you, it's folded again the next time you come to the page. Click a title to open or fold one yourself.
 
 ## Settings
 

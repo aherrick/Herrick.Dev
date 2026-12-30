@@ -83,7 +83,7 @@ public sealed class NewsTests : IAsyncDisposable
         Credits(4);
         await NewsAfter(TimeSpan.FromHours(1));
         await app.Start();
-        Assert.Contains("! Needs attention 1 X has $4.00 left. That's under your $5.00 warning. Its requests stop when it runs out. Add funds Dismiss",
+        Assert.Contains("! Needs attention 1 X has $4.00 left. New That's under your $5.00 warning. Its requests stop when it runs out. Add funds Dismiss",
             await app.Read("/"));
         var alert = Assert.Single((await app.Dashboard()).Alerts);
         await app.Get<DashboardService>().Dismiss(alert);
@@ -132,8 +132,8 @@ public sealed class NewsTests : IAsyncDisposable
         Assert.DoesNotContain("Dismiss all", await app.Read("/"));
         app.Providers.IsOffline = true;
         var alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
-        Assert.Contains("! Needs attention 2 Dismiss all This PC is offline. Showing what was last saved. Checks carry on once it's back. "
-            + "Retry now Dismiss X has $4.00 left.", await app.Read("/"));
+        Assert.Contains("! Needs attention 2 Dismiss all This PC is offline. New Showing what was last saved. Checks carry on once it's back. "
+            + "Retry now Dismiss X has $4.00 left. New", await app.Read("/"));
         await app.Get<DashboardService>().Dismiss(alerts);
         Assert.DoesNotContain("attention", await app.Read("/"));
         Assert.Empty((await app.SyncAfter(TimeSpan.FromHours(1))).Alerts);
@@ -174,7 +174,8 @@ public sealed class NewsTests : IAsyncDisposable
             app.Providers.IsOffline = true;
             alerts = (await app.SyncAfter(TimeSpan.FromHours(1))).Alerts;
             Assert.Equal([true, false], alerts.Select(alert => alert.IsNew));
-            Assert.Contains("! Needs attention 2 Dismiss all This PC is offline.", await app.Read("/"));
+            Assert.Contains("! Needs attention 2 Dismiss all This PC is offline. New Showing what was last saved. Checks carry on once it's back. "
+                + "Retry now Dismiss X has $3.00 left. That's", await app.Read("/"));
             await app.Get<DashboardService>().See(alerts);
             Assert.Contains("! Needs attention 2 Spending", await app.Read("/"));
             app.Providers.IsOffline = false;
@@ -227,10 +228,10 @@ public sealed class NewsTests : IAsyncDisposable
 
         await home.Turn(isHere: true);
         await IsSeen();
-        // It doesn't close while they're reading it, whatever changes.
+        // It doesn't close while they're reading it, whatever changes, and still says what's new.
         Credits(3);
         await app.SyncAfter(TimeSpan.FromHours(1));
-        await home.Says("! Needs attention 1 X has $3.00 left.");
+        await home.Says("! Needs attention 1 X has $3.00 left. New");
         await home.Turn(isHere: false);
         await home.Says(Closed);
         await home.Turn(isHere: true);
@@ -240,7 +241,8 @@ public sealed class NewsTests : IAsyncDisposable
     [Fact]
     public async Task FollowingALinkLeavesTheCardOpenWithoutSeeingWhatComesInMeanwhile()
     {
-        const string Both = "! Needs attention 2 Dismiss all This PC is offline.";
+        const string Both = "! Needs attention 2 Dismiss all This PC is offline. New Showing what was last saved. Checks carry on once it's back. "
+            + "Retry now Dismiss X has $3.00 left.";
         await ConnectX();
         Credits(4);
         await app.SyncAfter(TimeSpan.FromHours(1));
@@ -250,23 +252,23 @@ public sealed class NewsTests : IAsyncDisposable
         await home.Turn(isHere: false, isFollowing: true);
         Credits(3);
         await app.SyncAfter(TimeSpan.FromHours(1));
-        await home.Says("! Needs attention 1 X has $3.00 left.");
+        await home.Says("! Needs attention 1 X has $3.00 left. New");
         app.Providers.IsOffline = true;
         await app.SyncAfter(TimeSpan.FromHours(1));
-        await home.Says(Both);
+        await home.Says($"{Both} New");
         await IsNotSeen("This PC is offline.");
         await home.Turn(isHere: true);
-        await home.Says(Both);
+        await home.Says($"{Both} New");
         await IsSeen();
         await home.Turn(isHere: false);
         await home.Says("! Needs attention 2 Spending");
 
-        // What opened the card can be over before anyone looks.
+        // What opened the card can be over before anyone looks. What was on it before that is no longer new.
         app.Providers.IsOffline = false;
         await app.SyncAfter(TimeSpan.FromHours(1));
         app.Providers.IsOffline = true;
         await app.SyncAfter(TimeSpan.FromHours(1));
-        await home.Says(Both);
+        await home.Says($"{Both} That's");
         app.Providers.IsOffline = false;
         await app.SyncAfter(TimeSpan.FromHours(1));
         await home.Says("! Needs attention 1 Spending");

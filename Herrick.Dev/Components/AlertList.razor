@@ -28,7 +28,12 @@
             {
                 <li>
                     <div>
-                        <strong>@alert.Title</strong><br />
+                        <strong>@alert.Title</strong>&#32;
+                        @if (tagged.Contains(alert.Key))
+                        {
+                            <span class="tag new">New</span>
+                        }
+                        <br />
                         <span class="muted">@alert.Detail</span>
                     </div>
                     <div class="buttons">
@@ -60,6 +65,8 @@
     [Parameter, EditorRequired] public string Again { get; set; }
 
     readonly CancellationTokenSource leaving = new();
+    // The keys of what has a New tag. It's seen after a second, but keeps the tag for as long as the card is open.
+    readonly HashSet<string> tagged = [];
     bool isOpen;
 
     // The title's badge is for all of them, so it's as bad as the worst.
@@ -71,6 +78,11 @@
     protected override async Task OnParametersSetAsync()
     {
         isOpen = isAnyNew || (isOpen && !Tab.IsAway);
+        if (Tab.IsAway)
+        {
+            tagged.Clear();
+        }
+        tagged.UnionWith(Alerts.Where(alert => alert.IsNew).Select(alert => alert.Key));
         if (isAnyNew && Tab.IsHere)
         {
             // Passing by on the way to another tab or page isn't seeing it.
@@ -86,6 +98,7 @@
     async Task Fold()
     {
         isOpen = !isOpen;
+        tagged.Clear();
         await See();
     }
 

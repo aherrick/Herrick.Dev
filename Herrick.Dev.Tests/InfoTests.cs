@@ -291,11 +291,11 @@ public sealed partial class InfoTests : IAsyncDisposable
         await Connect(new Thread(1, "author", "PullRequest", "pulls", "2026-12-14T21:12:00Z"), new Thread(2, "mention"));
         await app.Start();
         var home = await app.Read("/");
-        Assert.Contains("! Needs attention 1 GitHub needs your OK to show what you pay. Builds and notifications are current. "
+        Assert.Contains("! Needs attention 1 GitHub needs your OK to show what you pay. New Builds and notifications are current. "
             + "You get a code to enter on GitHub's page, just once. Allow it on GitHub Dismiss "
-            + "i Info 3 Dismiss all Title 3 linus commented on this issue in ada/tides. Last activity 9:52 AM. Open issue Dismiss "
-            + "Title 2 You were mentioned in grace/tool. Last activity 9:40 AM. Open issue Dismiss "
-            + "Title 1 Your pull request in grace/tool. Last activity yesterday, 4:12 PM. Open pull request Dismiss", home);
+            + "i Info 3 Dismiss all Title 3 New linus commented on this issue in ada/tides. Last activity 9:52 AM. Open issue Dismiss "
+            + "Title 2 New You were mentioned in grace/tool. Last activity 9:40 AM. Open issue Dismiss "
+            + "Title 1 New Your pull request in grace/tool. Last activity yesterday, 4:12 PM. Open pull request Dismiss", home);
         using var http = new HttpClient();
         var page = await http.GetStringAsync(app.Url);
         Assert.Contains("title=\"Shows again the next time something happens there.\"", page);
@@ -315,7 +315,8 @@ public sealed partial class InfoTests : IAsyncDisposable
         Assert.Contains("! Needs attention 1 i Info 2 Spending", await app.Read("/"));
         threads[1] = threads[1] with { At = "2026-12-15T15:04:00Z" };
         await app.SyncAfter(Later);
-        Assert.Contains("! Needs attention 1 i Info 2 Dismiss all Title 2 Your issue in grace/tool. Last activity 10:04 AM.", await app.Read("/"));
+        Assert.Contains("! Needs attention 1 i Info 2 Dismiss all Title 2 New Your issue in grace/tool. Last activity 10:04 AM. Open issue Dismiss "
+            + "Title 1 You were mentioned", await app.Read("/"));
     }
 
     [Fact]
