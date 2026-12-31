@@ -224,7 +224,7 @@ public sealed class AzureTests : IAsyncDisposable
         }));
         await Connect();
         var resources = (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources;
-        Assert.Equal(["shop Now: Support for .NET 8 ended Nov 10, 2026.|Support for Something ends Sep 30, 2028.|Use the latest API.",
+        Assert.Equal(["shop Now: Support for .NET 8 ended Nov 10, 2026.|Support for Something ends Sep 30, 2028.",
                 "old IfItCosts: Left over. The Application Insights it watched, blog, was deleted."],
             resources.Where(resource => resource.Concerns.Count > 0).Select(resource => $"{resource.Name} {resource.Urgency}: {string.Join("|", resource.Concerns)}"));
     }

@@ -179,16 +179,16 @@ public sealed class Azure(Api api, Cli cli, TimeProvider time) : Provider
                 concerns.Add(((string)rule["id"], $"Left over. The Application Insights it watched, {watched.Split('/')[^1]}, was deleted.", Urgency.IfItCosts));
             }
         }
-        // Only about what's out of date. Most of Microsoft's other advice is to pay for more, such as a second region.
+        // Only about what Microsoft ends on a known date. Its advice without one can stay when there's nothing to do, such as to use
+        // the latest API, and most of the rest is to pay for more, such as a second region.
         foreach (var advice in await ListIfAny($"{subscription}/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01", access, ct))
         {
             var (about, more) = (advice["properties"], advice["properties"]["extendedProperties"]);
-            if ((string)more?["recommendationSubCategory"] == "ServiceUpgradeAndRetirement")
+            if ((string)more?["recommendationSubCategory"] == "ServiceUpgradeAndRetirement"
+                && DateOnly.TryParse((string)more["retirementDate"], CultureInfo.InvariantCulture, out var end))
             {
-                var (why, urgency) = DateOnly.TryParse((string)more["retirementDate"], CultureInfo.InvariantCulture, out var end)
-                    ? ($"Support for {more["retirementFeatureName"]} {(end < today ? "ended" : "ends")} {end:MMM d, yyyy}.", end < today.AddYears(1) ? Urgency.Now : Urgency.Later)
-                    : ($"{about["shortDescription"]["problem"]}.", Urgency.IfItCosts);
-                concerns.Add(((string)about["resourceMetadata"]["resourceId"], why, urgency));
+                concerns.Add(((string)about["resourceMetadata"]["resourceId"], $"Support for {more["retirementFeatureName"]} {(end < today ? "ended" : "ends")} {end:MMM d, yyyy}.",
+                    end < today.AddYears(1) ? Urgency.Now : Urgency.Later));
             }
         }
         return concerns.ToLookup(concern => concern.Id, concern => (concern.Why, concern.Urgency), StringComparer.OrdinalIgnoreCase);
