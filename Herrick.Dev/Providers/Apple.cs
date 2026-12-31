@@ -4,14 +4,14 @@ using Herrick.Dev.Data;
 
 namespace Herrick.Dev.Providers;
 
-/// <summary>App Store versions and reviews, signing certificates and provisioning profiles, from App Store Connect.</summary>
+/// <summary>App Store versions and customer reviews, signing certificates and provisioning profiles, from App Store Connect.</summary>
 public sealed class Apple(Api api, Logos logos, TimeProvider time) : Provider
 {
     public override string Id => "apple";
 
     public override string Name => "Apple";
 
-    public override string Shows => "App Store versions and reviews, signing certificates and provisioning profiles";
+    public override string Shows => "App Store versions and their review status, customer reviews, signing certificates and provisioning profiles";
 
     public override Step[] Steps =>
     [
@@ -33,6 +33,7 @@ public sealed class Apple(Api api, Logos logos, TimeProvider time) : Provider
     public override Source[] Sources =>
     [
         new("releases", "releases", Section.Apps, TimeSpan.FromHours(1), "a team key with the Developer role", Releases),
+        new("reviews", "customer reviews", Section.Info, TimeSpan.FromHours(1), "a team key with the Developer role", Reviews),
         new("signing", "certificates and profiles", Section.Renewals, TimeSpan.FromDays(1),
             "a team key that can read Certificates, Identifiers & Profiles", Signing)
     ];
@@ -43,31 +44,53 @@ public sealed class Apple(Api api, Logos logos, TimeProvider time) : Provider
 
     public override async Task<Account> Verify(Access access, CancellationToken ct)
     {
-        var apps = await Get("/v1/apps?fields[apps]=name,bundleId&limit=200", access, ct);
-        return new(access.Settings["IssuerId"], $"Team {access.Settings["IssuerId"][..8]}",
-            [.. apps["data"].AsArray().Select(app => new Choice((string)app["id"], (string)app["attributes"]["name"]))]);
+        var apps = await Apps(access, ct);
+        return new(access.Settings["IssuerId"], $"Team {access.Settings["IssuerId"][..8]}", apps);
     }
+
+    async Task<List<Choice>> Apps(Access access, CancellationToken ct) =>
+        [.. (await Get("/v1/apps?fields[apps]=name,bundleId&limit=200", access, ct))["data"].AsArray()
+            .Select(app => new Choice((string)app["id"], (string)app["attributes"]["name"]))];
+
+    async Task<List<Choice>> Tracked(Access access, CancellationToken ct) => [.. (await Apps(access, ct)).Where(app => access.Tracks(app.Id))];
+
+    static string PageOf(Choice app) => $"https://appstoreconnect.apple.com/apps/{app.Id}/distribution";
 
     async Task<SourceData> Releases(Access access, CancellationToken ct)
     {
-        var apps = (await Get("/v1/apps?fields[apps]=name,bundleId&limit=200", access, ct))["data"].AsArray();
-        var releases = await Task.WhenAll(apps.Where(app => access.Tracks((string)app["id"])).Select(app => Releases(app, access, ct)));
+        var releases = await Task.WhenAll((await Tracked(access, ct)).Select(app => Releases(app, access, ct)));
         return new() { Apps = [.. releases.SelectMany(rows => rows).OrderBy(app => app.Name)] };
     }
 
-    // One row for each platform the app is on, as every platform has versions and reviews of its own.
-    async Task<List<AppRelease>> Releases(JsonNode app, Access access, CancellationToken ct)
+    // One row for each platform the app is on, as each has versions of its own, and Apple reviews them one by one.
+    async Task<List<AppRelease>> Releases(Choice app, Access access, CancellationToken ct)
     {
-        var (id, name) = ((string)app["id"], (string)app["attributes"]["name"]);
-        var url = $"https://appstoreconnect.apple.com/apps/{id}/distribution";
-        var answer = await Get($"/v1/apps/{id}/appStoreVersions?include=appStoreVersionPhasedRelease&limit=50", access, ct);
-        var (icon, logo) = await Icon(id, access, ct);
+        var answer = await Get($"/v1/apps/{app.Id}/appStoreVersions?include=appStoreVersionPhasedRelease&limit=50", access, ct);
+        var (icon, logo) = await Icon(app.Id, access, ct);
         var platforms = answer["data"].AsArray().GroupBy(version => (string)version["attributes"]["platform"]).ToList();
         if (platforms.Count == 0)
         {
-            return [new(id, name, "App Store", null, null, ReleaseState.None, null, url, icon, logo)];
+            return [new(app.Id, app.Name, "App Store", null, null, ReleaseState.None, null, PageOf(app), icon, logo)];
         }
-        return [.. platforms.Select(versions => Release(id, name, url, versions, answer["included"]?.AsArray() ?? []) with { Icon = icon, Logo = logo })];
+        return [.. platforms.Select(versions => Release(app, versions, answer["included"]?.AsArray() ?? []) with { Icon = icon, Logo = logo })];
+    }
+
+    async Task<SourceData> Reviews(Access access, CancellationToken ct)
+    {
+        var reviews = await Task.WhenAll((await Tracked(access, ct)).Select(app => Reviews(app, access, ct)));
+        return new() { Reviews = [.. reviews.SelectMany(list => list)] };
+    }
+
+    // The latest ones without a reply. Whoever only gave stars isn't among them.
+    async Task<List<Review>> Reviews(Choice app, Access access, CancellationToken ct)
+    {
+        var answer = await Get($"/v1/apps/{app.Id}/customerReviews?exists[publishedResponse]=false&sort=-createdDate&limit=50", access, ct);
+        return [.. answer["data"].AsArray().Select(review =>
+        {
+            var about = review["attributes"];
+            return new Review((string)review["id"], app.Name, (int)about["rating"], (string)about["title"], (string)about["body"],
+                (string)about["reviewerNickname"], (DateTimeOffset)about["createdDate"], $"{PageOf(app)}/activity/ios/ratingsResponses");
+        })];
     }
 
     // The one in the newest build, as the App Store only has those of apps that are live. Apple gives an address to fill in
@@ -85,14 +108,18 @@ public sealed class Apple(Api api, Logos logos, TimeProvider time) : Provider
         string At(int size) => address.Replace("{w}x{h}", $"{size}x{size}").Replace("{f}", "png");
     }
 
-    static AppRelease Release(string id, string name, string url, IGrouping<string, JsonNode> versions, JsonArray included)
+    static AppRelease Release(Choice app, IGrouping<string, JsonNode> versions, JsonArray included)
     {
         var newest = versions.OrderByDescending(version => (DateTimeOffset?)version["attributes"]["createdDate"]).ToList();
         var live = newest.Find(version => State(version) is ReleaseState.Live or ReleaseState.Removed);
         // Replaced versions have no state here, and one older than the live version was abandoned.
         var next = newest.TakeWhile(version => version != live).FirstOrDefault(version => State(version) != ReleaseState.None);
         var (state, detail) = next is null ? Rollout(live, included) : (State(next), null);
-        return new(id, name, Store(versions.Key), Version(live), Version(next), state, detail, url);
+        return new(app.Id, app.Name, Store(versions.Key), Version(live), Version(next), state, detail, PageOf(app))
+        {
+            // One that was removed from sale has no page anymore.
+            Listing = live is not null && State(live) == ReleaseState.Live ? $"https://apps.apple.com/app/id{app.Id}" : null
+        };
     }
 
     static string Version(JsonNode version) => (string)version?["attributes"]["versionString"];

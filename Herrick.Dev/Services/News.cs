@@ -19,19 +19,20 @@ public sealed class News(AppOptions options)
         return current.FindAll(alert => !told.Contains(alert.Key));
     }
 
-    /// <summary>"2 things need attention, 1 new GitHub notification", which is where all info is from so far.</summary>
+    /// <summary>"2 things need attention, 1 new GitHub notification". Windows has no room to name several kinds of info.</summary>
     public static string Count(List<Alert> alerts)
     {
-        var info = alerts.Count(alert => alert.IsInfo);
-        var rest = alerts.Count - info;
+        var info = alerts.FindAll(alert => alert.IsInfo);
+        var rest = alerts.Count - info.Count;
         List<string> counts = [];
         if (rest > 0)
         {
             counts.Add(rest == 1 ? "1 thing needs attention" : $"{rest} things need attention");
         }
-        if (info > 0)
+        if (info.Count > 0)
         {
-            counts.Add(info == 1 ? "1 new GitHub notification" : $"{info} new GitHub notifications");
+            var what = info.TrueForAll(alert => alert.Info == info[0].Info) ? info[0].Info : "notification";
+            counts.Add(info.Count == 1 ? $"1 new {what}" : $"{info.Count} new {what}s");
         }
         return string.Join(", ", counts);
     }

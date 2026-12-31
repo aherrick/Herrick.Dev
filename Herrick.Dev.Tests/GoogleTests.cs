@@ -73,6 +73,7 @@ public sealed class GoogleTests : IAsyncDisposable
         Track("production", ("2.0", "PUBLISHED", 20));
         var release = await Release();
         Assert.Equal(("Tides", "Google Play", "2.0", null, ReleaseState.Live), (release.Name, release.Store, release.Live, release.Next, release.State));
+        Assert.Equal("https://play.google.com/store/apps/details?id=com.example.tides", release.Listing);
     }
 
     [Theory]
@@ -102,7 +103,8 @@ public sealed class GoogleTests : IAsyncDisposable
         Track("internal", ("0.9", "PUBLISHED", 9));
         var release = await Release();
         Assert.Equal((null, "0.8", ReleaseState.Testing, "closed testing"), (release.Live, release.Next, release.State, release.Detail));
-        // It has no page in the store to take an icon from.
+        // It has no page in the store, to link to or to take an icon from.
+        Assert.Null(release.Listing);
         Assert.Null(release.Icon);
         Assert.DoesNotContain(app.Providers.Requests, url => url.Contains("play.google.com"));
     }

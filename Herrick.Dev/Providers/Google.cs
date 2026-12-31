@@ -159,7 +159,9 @@ public sealed partial class Google(Api api, GoogleKey key, Logos logos, TimeProv
     }
 
     static AppRelease Row(Choice app, string live, string next, ReleaseState state, string detail) =>
-        new(app.Id, app.Name, "Google Play", live, next, state, detail, PlayConsole);
+        new(app.Id, app.Name, "Google Play", live, next, state, detail, PlayConsole) { Listing = live is null ? null : Listing(app.Id) };
+
+    static string Listing(string app) => $"https://play.google.com/store/apps/details?id={app}";
 
     // An app that isn't live has no page in the store yet.
     async Task<AppRelease> WithIcon(AppRelease app, CancellationToken ct) => app.Live is not null && await Icon(app.Id, ct) is { } icon
@@ -177,7 +179,7 @@ public sealed partial class Google(Api api, GoogleKey key, Logos logos, TimeProv
         }
         try
         {
-            var found = StoreIcon().Match(Encoding.UTF8.GetString(await api.Download($"https://play.google.com/store/apps/details?id={app}", ct)));
+            var found = StoreIcon().Match(Encoding.UTF8.GetString(await api.Download(Listing(app), ct)));
             icon = found.Success ? found.Groups[1].Value : icon;
             icons[app] = (icon, time.GetUtcNow());
         }

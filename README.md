@@ -16,10 +16,11 @@ New versions install by themselves. The app looks for one when it starts and the
 
 When something new needs attention, such as a site that's down, a build that failed or a domain about to expire, you get a Windows notification. Click it to open the dashboard. **Dismiss** what you're done with, one by one or all at once, and it's gone. It only comes back when it happens again, such as the next time that build fails. Hover over **Dismiss** to see when that is, or see them all on the connection's page.
 
-**Info** is for what you may want to know though nothing's wrong. You get a Windows notification for that too, and dismiss it the same way. It's all from GitHub so far:
+**Info** is for what you may want to know though nothing's wrong. You get a Windows notification for that too, and dismiss it the same way:
 
-- **About you:** where someone mentioned you, assigned you or asked for your review, and what's new in the pull requests and issues you opened. Each one goes away once you've read it on GitHub, and comes back when something else happens there. Dismissing it doesn't mark it as read on GitHub.
-- **In your repositories:** the open pull requests and issues of other people, whether you watch the repository on GitHub or not. Those of bots, such as Dependabot, stay out. Each one goes away once it's closed, and comes back when someone else comments on it, even if you've closed it.
+- **About you on GitHub:** where someone mentioned you, assigned you or asked for your review, and what's new in the pull requests and issues you opened. Each one goes away once you've read it on GitHub, and comes back when something else happens there. Dismissing it doesn't mark it as read on GitHub.
+- **In your GitHub repositories:** the open pull requests and issues of other people, whether you watch the repository on GitHub or not. Those of bots, such as Dependabot, stay out. Each one goes away once it's closed, and comes back when someone else comments on it, even if you've closed it.
+- **From your customers:** what they write about your apps in the App Store. Each review goes away once you've replied to it in App Store Connect, or after 30 days, and comes back if the customer changes it. Ratings that are only stars aren't in it. Neither is Google Play, which only shows its reviews to a key that may also reply to them.
 
 **Needs attention** and **Info** are folded, with only how many things are on them, until something new comes in. Then that one is open, and what came in has a **New** tag. Once you've had it in front of you, it's folded again the next time you come to the page. Click a title to open or fold one yourself.
 
@@ -54,7 +55,7 @@ Connect only what you use. The **Connections** tab shows every provider, connect
 | --- | --- | --- |
 | Azure | Everything you have running, when it was last used and what it costs this month | The Azure CLI's sign-in |
 | GitHub | The latest build of every workflow in your 15 most recently pushed repositories, with a button to run a failed one again and a link to your clone in VS Code, mentions of you, what's new in your own pull requests and issues, what other people open in your repositories, this month's charges, and which repositories use up your plan's Actions minutes | The GitHub CLI's sign-in |
-| Apple | App Store versions and reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
+| Apple | App Store versions and their review status, customer reviews, signing certificates and provisioning profiles | An App Store Connect team key (`.p8`), never your `.p12` |
 | Google | Live versions, reviews and rollouts on Google Play, and what your Google Cloud projects cost this month. Set up only what you use | A service account key, and a billing export to BigQuery for the spending |
 | X | API credits left, and how fast they're used | An app's Bearer token |
 | Bright Data | Balance left and this month's charges | An API key with the Finance permission |
@@ -70,7 +71,8 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites, builds and what's new on GitHub, every ten for an app in review, hourly for other releases, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
+- Each source is checked on its own: every five minutes for websites, builds and what's new on GitHub, every ten for an app in review, hourly for other releases, customer reviews, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
+- Under **Apps**, a name opens App Store Connect or Play Console, and the store beside it opens the app's page there, once it's live.
 - Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday. The bars are what each of the past four months came to, as far as your accounts can tell, beside this one so far. Click one to show or hide that month's line, and pick an account or a service in the list above the graph to see only what that one cost.
 - **Charges by service** lists what each account charged you for, month by month: the ten largest, and the rest once you open them. A **?** means X wasn't connected yet when that month began.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.

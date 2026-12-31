@@ -22,8 +22,10 @@ public sealed record Row<T>(T Item, Feed Feed);
 /// <param name="Url">Where to do it, or null when the details have to say.</param>
 public sealed record Alert(bool IsCritical, string Title, string Detail, string Action, string Url)
 {
-    /// <summary>Nothing's wrong. It's only something the user may want to know.</summary>
-    public bool IsInfo { get; init; }
+    /// <summary>What it is when nothing's wrong and the user may only want to know, such as "GitHub notification".</summary>
+    public string Info { get; init; }
+
+    public bool IsInfo => Info is not null;
 
     /// <summary>What it's about, for an alert whose title changes while that stays the same, or the other way around.</summary>
     public string Key { get => field ?? Title; init; }
@@ -279,14 +281,17 @@ public sealed class Dashboard
     }
 
     /// <summary>The same for what's only info.</summary>
-    public List<Cause> InfoOf(Connection connection) => FeedsOf(connection).Any(feed => feed.Source.Section == Section.Info)
-        ?
+    public List<Cause> InfoOf(Connection connection) =>
+        [.. FeedsOf(connection).Where(feed => feed.Source.Section == Section.Info).SelectMany(InfoOf)];
+
+    static IEnumerable<Cause> InfoOf(Feed feed) => feed.Provider is Apple
+        ? [new("A customer reviewed one of your apps", Again.Review)]
+        :
         [
             new("Someone mentioned you, assigned you or asked for your review", Again.Notice),
             new("There's news in a pull request or issue you opened", Again.Notice),
             new("Someone else opened a pull request or issue in one of your repositories", Again.Comment)
-        ]
-        : [];
+        ];
 
     static IEnumerable<Cause> WarningsOf(Feed feed) => feed.Source.Section switch
     {
@@ -489,6 +494,7 @@ public sealed class Dashboard
     {
         public const string Notice = "the next time something happens there";
         public const string Comment = "the next time someone else comments on it";
+        public const string Review = "if the customer changes it";
         public const string Build = "the next time it fails";
         public const string Minutes = "when they're used up, or when next month's run low";
         public const string NoMinutes = "when next month's run low";
@@ -528,14 +534,33 @@ public sealed class Dashboard
         return alerts;
     }
 
-    IEnumerable<Alert> FindInfo() => Rows(data => data.Notices).OrderByDescending(row => row.Item.At).Select(row =>
-        new Alert(false, row.Item.Title, $"{row.Item.Detail} Last activity {clock.When(row.Item.At)}.", row.Item.Action, row.Item.Url)
+    IEnumerable<Alert> FindInfo() => Rows(data => data.Notices).Select(row => (row.Item.At, Alert: Describe(row)))
+        .Concat(Rows(data => data.Reviews).Where(row => clock.DayOf(row.Item.At) >= clock.Today.AddDays(-Month)).Select(row => (row.Item.At, Alert: Describe(row))))
+        .OrderByDescending(info => info.At).Select(info => info.Alert);
+
+    Alert Describe(Row<Notice> row) =>
+        new(false, row.Item.Title, $"{row.Item.Detail} Last activity {clock.When(row.Item.At)}.", row.Item.Action, row.Item.Url)
         {
-            IsInfo = true,
+            Info = $"{row.Feed.Provider.Name} notification",
             // Whatever happens there next is new.
             Key = $"{row.Feed.Provider.Name} {row.Item.Id} {row.Item.At:O}",
             Again = row.Item.IsByOthers ? Again.Comment : Again.Notice
-        });
+        };
+
+    Alert Describe(Row<Review> row)
+    {
+        var review = row.Item;
+        // A title can be all they wrote.
+        var text = string.IsNullOrEmpty(review.Text) ? "." : $": “{review.Text}”";
+        return new(false, $"{AppRelease.Short(review.App)} got a {review.Stars}-star review: {review.Title}",
+            $"From {review.By}, {clock.When(review.At)}{text} This goes away when you reply, or after {Month} days.", "Open reviews", review.Url)
+        {
+            Info = "App Store review",
+            // One that the customer changed is new again. Keys are kept one to a line.
+            Key = $"{row.Feed.Provider.Name} {review.Id} {review.Stars} {review.Title} {review.Text}".ReplaceLineEndings(" "),
+            Again = Again.Review
+        };
+    }
 
     // The keys of alerts that aren't there now, but may be again without anything having changed: a source can fail for
     // another reason for a while, as when this PC is offline. What's about the whole account is only in doubt while one of

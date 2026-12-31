@@ -30,7 +30,7 @@ else
                         {
                             <div class="table-wrap">
                                 <table>
-                                    <thead><tr><th scope="col">App</th>@if (hasStores) { <th scope="col">Store</th> }<th scope="col">Version</th><th scope="col">Status</th></tr></thead>
+                                    <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Version</th><th scope="col">Status</th></tr></thead>
                                     <tbody>
                                         @foreach (var app in Dashboard.Apps.Select(row => row.Item))
                                         {
@@ -46,12 +46,9 @@ else
                                                             <img class="logo" src="@app.Icon" alt="" />
                                                         </picture>
                                                     }
-                                                    <Anchor Href="@app.Url">@Short(app.Name)</Anchor>
+                                                    <Anchor Href="@app.Url">@AppRelease.Short(app.Name)</Anchor>
                                                 </th>
-                                                @if (hasStores)
-                                                {
-                                                    <td>@app.Store</td>
-                                                }
+                                                <td><Anchor Href="@app.Listing">@app.Store</Anchor></td>
                                                 <td>@Version(app.Live, app.Next)</td>
                                                 <td class="wrap"><ReleaseBadge State="app.State" Detail="@app.Detail" /></td>
                                             </tr>
@@ -71,7 +68,7 @@ else
                                             @foreach (var change in Dashboard.Releases)
                                             {
                                                 <tr>
-                                                    <th scope="row" title="@change.App">@Short(change.App)</th>
+                                                    <th scope="row" title="@change.App">@AppRelease.Short(change.App)</th>
                                                     @if (hasStores)
                                                     {
                                                         <td>@change.Store</td>
@@ -313,7 +310,7 @@ else
     List<RenewalLine> later = [];
     HashSet<Charge> largest = [];
 
-    // When there's only one store, it needs no column.
+    // When there's only one store, the history needs no column for it.
     bool hasStores => Dashboard.Apps.DistinctBy(row => row.Item.Store).Count() > 1;
 
     // "so far, on pace for about $63. Last month was $72.25, without X."
@@ -353,9 +350,6 @@ else
     }
 
     string Day(DateOnly day) => $"{Clock.Date(day)} ({Clock.Until(day)})";
-
-    // Names in the stores often go on, as in "Tides - Surf Forecast".
-    static string Short(string app) => app.Split(" - ")[0];
 
     // "1.0 → 1.1" while the next one is on its way.
     static string Version(string live, string next) => live is null || next is null ? live ?? next ?? "–" : $"{live} → {next}";

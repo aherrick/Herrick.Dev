@@ -209,6 +209,7 @@ public sealed partial class SyncTests : IAsyncDisposable
         app.Providers.Answer("/v1/certificates", """{"data":[]}""");
         app.Providers.Answer("/v1/profiles", """{"data":[]}""");
         app.Providers.Answer("/v1/builds", """{"data":[]}""");
+        app.Providers.Answer("/customerReviews", """{"data":[]}""");
         void Version(string state) => app.Providers.Answer("/appStoreVersions", $$$"""
             {"data":[{"id":"v","attributes":{"platform":"IOS","versionString":"1.0","appVersionState":"{{{state}}}","createdDate":"2026-12-01T00:00:00Z"}}]}
             """);

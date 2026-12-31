@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace Herrick.Dev.Tests;
 
-/// <summary>What the user may want to know though nothing's wrong, which GitHub has. Today is December 15, 2026.</summary>
+/// <summary>What the user may want to know though nothing's wrong, as GitHub has it. Today is December 15, 2026.</summary>
 public sealed partial class InfoTests : IAsyncDisposable
 {
     const string Tool = "https://github.com/grace/tool";
@@ -371,14 +371,17 @@ public sealed partial class InfoTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(1, 0, "1 thing needs attention")]
-    [InlineData(3, 0, "3 things need attention")]
-    [InlineData(0, 1, "1 new GitHub notification")]
-    [InlineData(2, 3, "2 things need attention, 3 new GitHub notifications")]
-    public void ANotificationCountsThemApart(int alerts, int info, string expected)
+    [InlineData(1, 0, 0, "1 thing needs attention")]
+    [InlineData(3, 0, 0, "3 things need attention")]
+    [InlineData(0, 1, 0, "1 new GitHub notification")]
+    [InlineData(2, 3, 0, "2 things need attention, 3 new GitHub notifications")]
+    [InlineData(0, 0, 1, "1 new App Store review")]
+    [InlineData(2, 1, 1, "2 things need attention, 2 new notifications")]
+    public void ANotificationCountsThemApart(int alerts, int threads, int reviews, string expected)
     {
-        static Alert About(bool isInfo) => new(false, "", "", "", null) { IsInfo = isInfo, Again = "" };
-        Assert.Equal(expected, Services.News.Count([.. Enumerable.Repeat(About(false), alerts), .. Enumerable.Repeat(About(true), info)]));
+        static Alert About(string info) => new(false, "", "", "", null) { Info = info, Again = "" };
+        Assert.Equal(expected, Services.News.Count([.. Enumerable.Repeat(About(null), alerts),
+            .. Enumerable.Repeat(About("GitHub notification"), threads), .. Enumerable.Repeat(About("App Store review"), reviews)]));
     }
 
     [Fact]

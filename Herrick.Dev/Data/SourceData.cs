@@ -26,6 +26,9 @@ public sealed record SourceData
     /// <summary>What the user may want to know, though nothing's wrong.</summary>
     public List<Notice> Notices { get; init; } = [];
 
+    /// <summary>What customers wrote about the apps and nobody has replied to yet.</summary>
+    public List<Review> Reviews { get; init; } = [];
+
     /// <summary>Why there's nothing to show, when the user may have left it that way on purpose.</summary>
     public string Note { get; init; }
 
@@ -58,14 +61,19 @@ public enum ReleaseState
 /// <summary>An app in one store: the version people can get, and the one on its way, if any.</summary>
 /// <param name="State">Where the next version is, or the live one when there's no next.</param>
 /// <param name="Detail">What the state alone doesn't say, such as "day 3 of 7".</param>
+/// <param name="Url">Where its developer manages it.</param>
 /// <param name="Icon">Its address, or null when the store doesn't give one.</param>
 /// <param name="Logo">The icon without its background, or null when it needs that.</param>
+/// <param name="Listing">Its page in the store, or null while nobody can get it there.</param>
 public sealed record AppRelease(string Id, string Name, string Store, string Live, string Next, ReleaseState State,
-    string Detail, string Url, string Icon = null, string Logo = null)
+    string Detail, string Url, string Icon = null, string Logo = null, string Listing = null)
 {
     /// <summary>Nobody can get it yet, and nothing is on its way.</summary>
     [JsonIgnore]
     public bool IsDraft => Live is null && State is ReleaseState.None or ReleaseState.Draft;
+
+    /// <summary>Names in the stores often go on, as in "Tides - Surf Forecast".</summary>
+    public static string Short(string name) => name.Split(" - ")[0];
 }
 
 /// <param name="Problem">Why visitors can't use the site, or null when it's up.</param>
@@ -131,6 +139,12 @@ public sealed record RunnerMinutes(string Repo, string Runner, int Used, string 
 /// <param name="Action">What's at the address, to put on a button.</param>
 /// <param name="IsByOthers">Someone else opened it in the user's own repository, where only what other people write is new.</param>
 public sealed record Notice(string Id, string Title, string Detail, DateTimeOffset At, string Action, string Url, bool IsByOthers = false);
+
+/// <summary>What a customer wrote about an app in its store.</summary>
+/// <param name="Id">Stays the same when they change it.</param>
+/// <param name="By">The name they go by there.</param>
+/// <param name="Url">Where to reply to it.</param>
+public sealed record Review(string Id, string App, int Stars, string Title, string Text, string By, DateTimeOffset At, string Url);
 
 /// <summary>Something running in a cloud account.</summary>
 public sealed record Resource(string Name, string Type, string Group, string Location, string Url)
