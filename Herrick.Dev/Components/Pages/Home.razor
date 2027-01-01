@@ -198,13 +198,13 @@ else
                                                     {
                                                         @foreach (var amounts in line.Months)
                                                         {
-                                                            <td title="@(amounts is null ? "Unknown" : null)">@(amounts is null ? "?" : Amounts(amounts, "–"))</td>
+                                                            @Cell(amounts)
                                                         }
                                                     }
                                                 </tr>
                                                 @foreach (var charge in shown)
                                                 {
-                                                    @Row(charge, "part")
+                                                    @Row(line, charge, "part")
                                                 }
                                                 @if (rest.Count > 0)
                                                 {
@@ -213,14 +213,14 @@ else
                                                         <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(line.Name)">@rest.Count @(shown.Count > 0 ? "more" : "charges")</button></td>
                                                         @for (var index = 0; index < Dashboard.Months.Count; index++)
                                                         {
-                                                            <td>@Sum(rest.Select(charge => charge.Months[index]))</td>
+                                                            @Cell(Sum(line, index, rest))
                                                         }
                                                     </tr>
                                                     @if (isOpen)
                                                     {
                                                         @foreach (var charge in rest)
                                                         {
-                                                            @Row(charge, "part within")
+                                                            @Row(line, charge, "part within")
                                                         }
                                                     }
                                                 }
@@ -291,7 +291,7 @@ else
         <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Icon="@feed.Provider.Id" Section="Section.Resources" Account="feed.Connection">
             @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
             {
-                <ResourceList Resources="resources" Charges="@(Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)?.Charges ?? [])" />
+                <ResourceList Resources="resources" Spending="@Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)" />
             }
         </Panel>
     }
@@ -356,9 +356,14 @@ else
 
     static string Amounts(List<Money> amounts, string none = "None yet") => amounts is null ? "Unknown" : amounts.Count == 0 ? none : string.Join(" + ", amounts);
 
-    static string Sum(IEnumerable<Money> amounts) => Amounts(Money.Total(amounts.Where(money => money.Amount != 0)), "–");
+    // What some of an account's charges came to in one month, or null when it doesn't know that.
+    static List<Money> Sum(SpendingLine line, int month, params IEnumerable<Charge> charges) => line.Months[month] is null ? null
+        : Money.Total(charges.Select(charge => charge.Months[month]).Where(money => money.Amount != 0));
 
-    static RenderFragment Row(Charge charge, string look) =>
+    static RenderFragment Cell(List<Money> amounts) =>
+        @<td title="@(amounts is null ? "Unknown" : null)">@(amounts is null ? "?" : Amounts(amounts, "–"))</td>;
+
+    static RenderFragment Row(SpendingLine line, Charge charge, string look) =>
         @<tr class="@look">
             <td>
                 @charge.Item&#32;
@@ -367,9 +372,9 @@ else
                     <span class="tag off aside">Deleted</span>
                 }
             </td>
-            @foreach (var amount in charge.Months)
+            @for (var index = 0; index < charge.Months.Count; index++)
             {
-                <td>@Sum([amount])</td>
+                @Cell(Sum(line, index, charge))
             }
         </tr>;
 

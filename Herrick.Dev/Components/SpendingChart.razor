@@ -65,8 +65,8 @@
         }
     </ol>
 </figure>
-@* The lines already show two. *@
-@if (trend.Months.Count > 2)
+@* The lines already show two, with their names when one of them is this month. *@
+@if (trend.Months.Count > 2 || thisMonth is null)
 {
     <ol class="months" aria-label="Spending by month">
         @foreach (var month in trend.Months)
@@ -103,21 +103,22 @@
 
     // X only says what's left.
     IEnumerable<SpendingLine> accounts => Dashboard.Spending.Where(line => line.Charges.Count > 0);
-    MonthByDay thisMonth => trend.Months[^1];
+    // Null while nobody knows it.
+    MonthByDay thisMonth => trend.Months.Find(month => month.Start == trend.Start);
     int today => thisMonth.Days.Count;
 
     protected override void OnParametersSet() => Show();
 
     void Show()
     {
-        var days = accounts.SelectMany(account => account.Charges.Select(charge => (Key: Key(account, charge), charge.Days)).Prepend((Key: account.Name, account.Days)))
-            .FirstOrDefault(choice => choice.Key == picked).Days;
+        var (line, service) = accounts.SelectMany(account => account.Charges.Prepend(null).Select(charge => (account, charge)))
+            .FirstOrDefault(choice => Key(choice.account, choice.charge) == picked);
+        trend = line is null ? null : Dashboard.TrendOf(line, service);
         // What was picked can be too long ago by now.
-        if (days is null)
+        if (trend is not { Months.Count: > 0 })
         {
-            picked = "";
+            (picked, trend) = ("", Dashboard.Trend);
         }
-        trend = days is null ? Dashboard.Trend : Dashboard.TrendOf(days);
         shown = trend.Months.FindAll(month => months?.Contains(month.Start) == true);
         if (shown.Count == 0)
         {
@@ -129,7 +130,7 @@
         // Three round steps at most, such as 25 for 72.
         var unit = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)highest / 3)));
         var step = Math.Max(MinStep, unit * Sizes.First(size => unit * size * 3 >= highest));
-        steps = [.. Enumerable.Range(0, (int)Math.Ceiling(highest / step) + 1).Select(count => thisMonth.Total with { Amount = count * step })];
+        steps = [.. Enumerable.Range(0, (int)Math.Ceiling(highest / step) + 1).Select(count => shown[0].Total with { Amount = count * step })];
     }
 
     // Taking the last one away brings back this month and the last.
@@ -143,12 +144,12 @@
         Show();
     }
 
-    static string Key(SpendingLine account, Charge charge) => $"{account.Name} {charge.Item} {charge.Resource}";
+    static string Key(SpendingLine account, Charge charge) => charge is null ? account.Name : $"{account.Name} {charge.Item} {charge.Resource}";
 
     static string Name(MonthByDay month) => $"{month.Start:MMMM}";
 
     // Each has a color of its own, by how many months ago it is.
-    string Look(MonthByDay month) => $"ago-{trend.Months.Count - 1 - trend.Months.IndexOf(month)}";
+    string Look(MonthByDay month) => $"ago-{Dashboard.Months.Count - 1 - Dashboard.Months.IndexOf(month.Start)}";
 
     // Both in percent. Every month has the same width, so that its days line up with the other's.
     static string X(int day) => Number((day - 1) / 0.3m);

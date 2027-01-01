@@ -66,6 +66,20 @@ public sealed class BalanceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task WhatWentOutOfABalanceStaysKnownOnceTheMonthIsOver()
+    {
+        await ConnectX();
+        Credits(19);
+        // January 4.
+        await app.SyncAfter(TimeSpan.FromDays(20));
+        app.Providers.Answer("/2/usage/credits", "", HttpStatusCode.BadGateway);
+        var dashboard = await app.SyncAfter(TimeSpan.FromDays(30));
+        Assert.Null(dashboard.Total);
+        Assert.Equal("$1.00", Assert.Single(dashboard.LastMonth).ToString());
+        Assert.Equal("X (last updated Jan 4)", Assert.Single(dashboard.Missing));
+    }
+
+    [Fact]
     public async Task WhatWasSpentIsWorkedOutFromHowTheBalanceFell()
     {
         await ConnectX();

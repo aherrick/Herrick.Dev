@@ -53,7 +53,8 @@
                             <td class="muted">@Count(group.Lines)</td>
                             <td>@LastUsed(group.Lines)</td>
                             <td></td>
-                            @Totals(group.Lines)
+                            @ThisMonth(group.Lines)
+                            @LastMonth(group.Lines)
                         </tr>
                         @if (isOpen)
                         {
@@ -72,7 +73,8 @@
                         shown = shown.FindAll(line => line.Resource.Has(find));
                         <tr>
                             <th scope="row" colspan="5">@shown.Count.ToString("N0") of @Count(lines)</th>
-                            @Totals(shown)
+                            @ThisMonth(shown)
+                            @LastMonth(shown)
                         </tr>
                     }
                     @foreach (var line in shown)
@@ -97,7 +99,8 @@
     sealed record Line(Resource Resource, List<Money> ThisMonth, List<Money> LastMonth);
 
     [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
-    [Parameter, EditorRequired] public List<Charge> Charges { get; set; }
+    /// <summary>What their account charged.</summary>
+    [Parameter, EditorRequired] public SpendingLine Spending { get; set; }
 
     readonly HashSet<string> open = [];
     List<Line> lines = [];
@@ -114,7 +117,7 @@
 
     protected override void OnParametersSet()
     {
-        var charges = Charges.Where(charge => charge.Resource is not null).ToLookup(charge => charge.Resource, StringComparer.OrdinalIgnoreCase);
+        var charges = (Spending?.Charges ?? []).Where(charge => charge.Resource is not null).ToLookup(charge => charge.Resource, StringComparer.OrdinalIgnoreCase);
         lines = [.. Resources.Select(resource => (resource, own: resource.Id is null ? [] : charges[resource.Id]))
             .Select(pair => new Line(pair.resource, Money.Total(pair.own.Select(charge => charge.ThisMonth)), Money.Total(pair.own.Select(charge => charge.LastMonth))))];
         // What only lies around, such as an alert rule, comes after what's there to be used.
@@ -156,15 +159,18 @@
     string LastUsed(List<Line> lines) => lines.Max(line => line.Resource.Usage?.Last) is { } last ? Clock.Until(last)
         : lines.Exists(line => line.Resource.Usage is not null) ? "Not in 90 days" : "–";
 
-    static string Amounts(List<Money> amounts) => Sum(amounts) == 0 ? "–" : string.Join(" + ", amounts);
+    RenderFragment ThisMonth(params List<Line> lines) => Cell(Spending?.ThisMonth, lines.SelectMany(line => line.ThisMonth));
 
-    static RenderFragment Totals(List<Line> lines) =>
-        @<text>
-            <td class="amount">@Amounts(Money.Total(lines.SelectMany(line => line.ThisMonth)))</td>
-            <td class="amount">@Amounts(Money.Total(lines.SelectMany(line => line.LastMonth)))</td>
-        </text>;
+    RenderFragment LastMonth(params List<Line> lines) => Cell(Spending?.LastMonth, lines.SelectMany(line => line.LastMonth));
 
-    static RenderFragment Reasons(List<Line> lines) =>
+    // When it isn't known what the whole account cost in that month, it isn't known for these either.
+    static RenderFragment Cell(List<Money> whole, IEnumerable<Money> amounts)
+    {
+        var total = Money.Total(amounts);
+        return @<td class="amount" title="@(whole is null ? "Unknown" : null)">@(whole is null ? "?" : Sum(total) == 0 ? "–" : string.Join(" + ", total))</td>;
+    }
+
+    RenderFragment Reasons(List<Line> lines) =>
         @<div class="table-wrap">
             <table class="resources">
                 <thead><tr><th scope="col">Name</th><th scope="col">Why</th><th scope="col" class="amount">This month</th></tr></thead>
@@ -174,7 +180,7 @@
                         <tr>
                             <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
                             <td class="wrap">@string.Join(" ", line.Resource.Concerns)</td>
-                            <td class="amount">@Amounts(line.ThisMonth)</td>
+                            @ThisMonth(line)
                         </tr>
                     }
                 </tbody>
@@ -192,7 +198,7 @@
             <td class="wrap muted">@line.Resource.Kind.Replace("/", "/\u200B")</td>
             <td>@LastUsed([line])</td>
             <td>@(line.Resource.Usage is { Count: > 0 } used ? $"{used.Count:N0} {used.Of}" : "–")</td>
-            <td class="amount">@Amounts(line.ThisMonth)</td>
-            <td class="amount">@Amounts(line.LastMonth)</td>
+            @ThisMonth(line)
+            @LastMonth(line)
         </tr>;
 }

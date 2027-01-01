@@ -71,10 +71,10 @@ Azure and GitHub need no key, only their free command-line tools: the [Azure CLI
 
 ## What the numbers mean
 
-- Each source is checked on its own: every five minutes for websites, builds and what's new on GitHub, every ten for an app in review, hourly for other releases, customer reviews, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
+- Each source is checked on its own: every five minutes for websites, builds and what's new on GitHub, every ten for an app in review, hourly for other releases, customer reviews, balances and what GitHub charges, and daily for other billing, Azure resources and expirations. Balances and charges are also checked as soon as a new month begins. The round arrow on a card checks what's on it now, and turns until that's back. **Refresh all** checks every account.
 - Under **Apps**, a name opens App Store Connect or Play Console, and the store beside it opens the app's page there, once it's live.
 - Spending adds up day by day, beside last month's. What it's **on pace for** is what the month comes to if it goes on like it did until yesterday. The bars are what each of the past four months came to, as far as your accounts can tell, beside this one so far. Click one to show or hide that month's line, and pick an account or a service in the list above the graph to see only what that one cost.
-- **Charges by service** lists what each account charged you for, month by month: the ten largest, and the rest once you open them. A **?** means X wasn't connected yet when that month began.
+- **Charges by service** lists what each account charged you for, month by month: the ten largest, and the rest once you open them. A **?** means that month isn't known: X wasn't connected yet when it began, or the account hasn't been checked since.
 - **Deleted** marks a charge for something you no longer have in Azure. It's from when it was still there.
 - Set a **Budget** on an account's page, and it comes under **Needs attention** once a month costs more than that.
 - Under a prepaid balance is what you spent in the last 7 and 30 days, and how long it lasts at that rate. X only reports what's left, so there it's how far the balance fell, counted from when you connect it.

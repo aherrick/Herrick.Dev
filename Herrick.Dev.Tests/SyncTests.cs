@@ -126,6 +126,26 @@ public sealed partial class SyncTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ANewMonthIsAskedForAsSoonAsItBegins()
+    {
+        await ConnectBrightData();
+        // The morning of December 31.
+        await app.SyncAfter(TimeSpan.FromDays(16));
+        async Task<IEnumerable<string>> Asked(TimeSpan time)
+        {
+            app.Providers.Requests.Clear();
+            await app.SyncAfter(time);
+            return app.Providers.Requests.Select(url => url["https://api.brightdata.com/".Length..]);
+        }
+        // A minute to midnight, and then midnight.
+        Assert.Equal(["customer/balance"], await Asked(new(13, 59, 0)));
+        Assert.Equal(["customer/balance", "costs/export/json"], await Asked(TimeSpan.FromMinutes(1)));
+        // From there it's once a day again.
+        Assert.Equal(["customer/balance"], await Asked(new(23, 59, 0)));
+        Assert.Equal(["costs/export/json"], await Asked(TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
     public async Task RetriesWaitLongerEachTimeUntilOneWorks()
     {
         await ConnectGitHub();

@@ -355,6 +355,47 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ANewMonthTakesNothingAwayFromTheOnesBefore()
+    {
+        // The morning of December 31.
+        app.Time.Now += TimeSpan.FromDays(16);
+        await Connect();
+        // Four hours into January, before Azure was asked about it.
+        app.Time.Now += TimeSpan.FromHours(18);
+        var dashboard = await app.Dashboard();
+        Assert.Null(dashboard.Total);
+        Assert.Equal("$4.50", Assert.Single(dashboard.LastMonth).ToString());
+        Assert.Equal("Azure (last updated yesterday, 10:00 AM)", Assert.Single(dashboard.Missing));
+        // Nobody knows January yet, and a line at zero would say that it cost nothing.
+        Assert.Equal(["Nov $7.50", "Dec $4.50"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+
+        await using var home = await OpenHome.In(app);
+        var page = await home.Read();
+        Assert.Contains("Unknown this month. Last month was $4.50. Leaves out Azure (last updated yesterday, 10:00 AM)", page);
+        Assert.Contains("Charges Sep Oct Nov Dec Jan Azure – – $7.50 $4.50 ? shop (Azure App Service) – – $7.50 $3.75 ? Support – – – $0.75 ?", page);
+        Assert.Contains("Nov $7.50 Dec $4.50 Charges", page);
+        // So do the resources.
+        Assert.Contains("18 days ago 20 requests ? $3.75", page);
+        Assert.Contains("main data Sql/​servers – – ? –", page);
+    }
+
+    [Fact]
+    public async Task WhatIsAlreadyNextMonthForAzureWaitsUntilThatIsKnown()
+    {
+        // It's 8:00 PM on December 31, and January already for Azure.
+        app.Providers.Answer("CostManagement/query", Costs.Replace("[0.75,20261214", "[0.75,20270101"));
+        app.Time.Now += TimeSpan.FromDays(16) + TimeSpan.FromHours(10);
+        await Connect();
+        Assert.Equal("$4.50", Assert.Single((await app.Dashboard()).Total).ToString());
+        app.Time.Now += TimeSpan.FromHours(5);
+        var dashboard = await app.Dashboard();
+        Assert.Null(dashboard.Total);
+        Assert.Equal("$3.75", Assert.Single(dashboard.LastMonth).ToString());
+        Assert.Equal(["Nov $7.50", "Dec $3.75"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Equal("shop (Azure App Service)", Assert.Single(Assert.Single(dashboard.Spending).Charges).Item);
+    }
+
+    [Fact]
     public async Task RestartingOfflineKeepsWhatWasSavedAndCatchesUpLater()
     {
         await Connect();

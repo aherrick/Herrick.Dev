@@ -68,8 +68,8 @@ public sealed class SpendingTests : IAsyncDisposable
             """);
         var dashboard = await Connect();
         var account = Assert.Single(dashboard.Spending);
-        Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $4.00", "Dec $3.00"], dashboard.TrendOf(account.Days).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
-        var (serp, unlocker) = (dashboard.TrendOf(account.Charges[0].Days), dashboard.TrendOf(account.Charges[1].Days));
+        Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $4.00", "Dec $3.00"], dashboard.TrendOf(account).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        var (serp, unlocker) = (dashboard.TrendOf(account, account.Charges[0]), dashboard.TrendOf(account, account.Charges[1]));
         Assert.Equal(["Sep $3.00", "Oct $0.00", "Nov $0.00", "Dec $2.00"], serp.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
         Assert.Equal([.. Enumerable.Repeat("$0.00", 13), "$2.00", "$2.00"], serp.ThisMonth.Select(money => $"{money}"));
         // September is there too, although this one cost nothing yet.
@@ -161,6 +161,29 @@ public sealed class SpendingTests : IAsyncDisposable
         }
         Assert.Contains("None yet this month. Last month was $6.00.", home);
         Assert.Contains("January 1: $0.00 December 1: $0.00", home);
+    }
+
+    [Fact]
+    public async Task AnAccountThatDoesNotKnowTheNewMonthStillKnowsTheOnesBefore()
+    {
+        Charge(("2026-10-02", 3), ("2026-12-03", 6));
+        await Connect();
+        await ConnectX();
+        app.Providers.Answer("/costs/export/json", "", HttpStatusCode.BadGateway);
+        var dashboard = await app.SyncAfter(TimeSpan.FromDays(17));
+        // X does know it.
+        Assert.Equal(["Oct $3.00", "Nov $0.00", "Dec $6.00", "Jan $0.00"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        var account = dashboard.Spending[0];
+        Assert.Equal(["Oct $3.00", "Nov $0.00", "Dec $6.00"], dashboard.TrendOf(account).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Equal(3, dashboard.TrendOf(account, account.Charges[0]).Months.Count);
+        await using var home = await OpenHome.In(app);
+        var page = await home.Read();
+        Assert.Contains("$0.00 so far. Last month was $6.00, without X. Leaves out Bright Data (last updated Dec 15, 2026)", page);
+        Assert.Contains("Charges Sep Oct Nov Dec Jan Bright Data – $3.00 – $6.00 ? Web Unlocker – $3.00 – $6.00 ? X ? ? ? ? $0.00", page);
+
+        // By February, it doesn't know January either.
+        dashboard = await app.SyncAfter(TimeSpan.FromDays(31));
+        Assert.Equal(["$3.00", "", "$6.00", "?", "?"], dashboard.Spending[0].Months.Select(month => month is null ? "?" : string.Join(" + ", month)));
     }
 
     [Theory]

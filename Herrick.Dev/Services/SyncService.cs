@@ -13,7 +13,7 @@ public sealed record Outcome(SourceData Data, Problem Problem = Problem.None, st
 /// result until a newer one replaces it.
 /// </summary>
 public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<Provider> providers, SettingsFile settings,
-    TimeProvider time, ILogger<SyncService> log)
+    TimeProvider time, Clock clock, ILogger<SyncService> log)
 {
     static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
 
@@ -156,7 +156,10 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         snapshot.Failures = 0;
         // An app in review is watched more closely.
         var isInReview = outcome.Data.Apps.Exists(app => app.State is ReleaseState.WaitingForReview or ReleaseState.InReview);
-        snapshot.NextAttemptAt = now + (isInReview ? TimeSpan.FromMinutes(10) : source.Every);
+        var next = now + (isInReview ? TimeSpan.FromMinutes(10) : source.Every);
+        // Nobody knows what a new month costs until it's asked for, so that doesn't wait for the rest of the day.
+        var month = clock.StartOf(clock.MonthStart.AddMonths(1));
+        snapshot.NextAttemptAt = source.Section == Section.Spending && month < next ? month : next;
     }
 
     // One minute, then two, four and so on, up to the source's usual interval or an hour. A provider that asks for longer
