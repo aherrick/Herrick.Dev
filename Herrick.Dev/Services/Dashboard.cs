@@ -189,6 +189,9 @@ public sealed class Dashboard
     /// <summary>The keys of what the user saw or dismissed and has gone away since. If it comes back, that's new.</summary>
     public List<string> Over { get; }
 
+    /// <summary>The titles of the cards the user closed.</summary>
+    public HashSet<string> Closed { get; init; } = [];
+
     public List<Row<AppRelease>> Apps { get; }
 
     /// <summary>What changed in the stores, the newest first.</summary>

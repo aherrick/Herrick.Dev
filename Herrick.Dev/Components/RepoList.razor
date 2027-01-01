@@ -2,6 +2,20 @@
 @inject Clock Clock
 @inject Clones Clones
 
+@if (IsBrief)
+{
+    <div class="overview">
+        @foreach (var group in Repos.DistinctBy(row => row.Item.Name).Select(row => row.Item)
+            .GroupBy(repo => repo.Builds.Count == 0 ? null : State(Worst(repo)), Worst)
+            .OrderBy(group => group.First() is { } build ? Array.IndexOf(WorstFirst, build.Result) : WorstFirst.Length))
+        {
+            <Badge Kind="@(group.Key is null ? "off" : Kind(group.First()))">@($"{group.Count():N0} {group.Key ?? "without builds"}")</Badge>
+        }
+        <span class="muted">@Repos.DistinctBy(row => row.Item.Name).Count().ToString("N0") @(Repos.DistinctBy(row => row.Item.Name).Count() == 1 ? "repository" : "repositories")</span>
+    </div>
+    return;
+}
+
 <div class="repos">
     @* GitHub can list one twice when it's pushed to at that moment. *@
     @foreach (var (repo, feed) in Repos.DistinctBy(row => row.Item.Name))
@@ -37,6 +51,9 @@
     static readonly BuildResult[] WorstFirst = [BuildResult.Failed, BuildResult.Unknown, BuildResult.Running, BuildResult.Other, BuildResult.Passed];
 
     [Parameter, EditorRequired] public List<Row<Repo>> Repos { get; set; }
+
+    /// <summary>Only how many there are in each state.</summary>
+    [Parameter] public bool IsBrief { get; set; }
 
     Dictionary<string, string> clones = [];
     bool isOneOwner;

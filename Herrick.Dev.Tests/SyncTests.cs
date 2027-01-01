@@ -60,7 +60,7 @@ public sealed partial class SyncTests : IAsyncDisposable
         await synced.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
 
-    [GeneratedRegex("""<h2><svg.*?</svg>\s*([^<]*)</h2>(?:(?!<h2>).)*?class="icon" title="Checking""", RegexOptions.Singleline)]
+    [GeneratedRegex("""<h2>\s*<button [^>]*>\s*<svg.*?</svg>\s*<span>([^<]*)</span>(?:(?!<h2>).)*?class="icon" title="Checking""", RegexOptions.Singleline)]
     private static partial Regex Turning();
 
     // The cards whose arrow turns, as somebody who opens the page now sees them.

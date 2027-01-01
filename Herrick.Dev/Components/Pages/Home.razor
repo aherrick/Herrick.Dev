@@ -26,95 +26,130 @@ else
                 @if (Has(Section.Apps))
                 {
                     <Panel Title="Apps" Icon="grid" Section="Section.Apps">
-                        @if (Dashboard.Apps.Count > 0)
-                        {
-                            <div class="table-wrap">
-                                <table>
-                                    <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Version</th><th scope="col">Status</th></tr></thead>
-                                    <tbody>
-                                        @foreach (var app in Dashboard.Apps.Select(row => row.Item))
-                                        {
-                                            <tr class="@(app.IsDraft ? "muted" : null)">
-                                                <th scope="row" title="@app.Name">
-                                                    @if (app.Icon is not null)
-                                                    {
-                                                        <picture>
-                                                            @if (app.Logo is not null)
-                                                            {
-                                                                <source srcset="@app.Logo" media="(prefers-color-scheme: dark)" />
-                                                            }
-                                                            <img class="logo" src="@app.Icon" alt="" />
-                                                        </picture>
-                                                    }
-                                                    <Anchor Href="@app.Url">@AppRelease.Short(app.Name)</Anchor>
-                                                </th>
-                                                <td><Anchor Href="@app.Listing">@app.Store</Anchor></td>
-                                                <td>@Version(app.Live, app.Next)</td>
-                                                <td class="wrap"><ReleaseBadge State="app.State" Detail="@app.Detail" /></td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        }
-                        @if (Dashboard.Releases.Count > 0)
-                        {
-                            <details>
-                                <summary>Release history</summary>
+                        <Overview>
+                            @if (Dashboard.Apps.Count > 0)
+                            {
+                                <div class="overview">
+                                    @foreach (var state in Dashboard.Apps.GroupBy(row => row.Item.State))
+                                    {
+                                        <ReleaseBadge State="state.Key" Count="state.Count()" />
+                                    }
+                                </div>
+                            }
+                        </Overview>
+                        <ChildContent>
+                            @if (Dashboard.Apps.Count > 0)
+                            {
                                 <div class="table-wrap">
                                     <table>
-                                        <thead><tr><th scope="col">App</th>@if (hasStores) { <th scope="col">Store</th> }<th scope="col">Seen</th><th scope="col">Version</th><th scope="col">Status</th></tr></thead>
+                                        <thead><tr><th scope="col">App</th><th scope="col">Store</th><th scope="col">Version</th><th scope="col">Status</th></tr></thead>
                                         <tbody>
-                                            @foreach (var change in Dashboard.Releases)
+                                            @foreach (var app in Dashboard.Apps.Select(row => row.Item))
                                             {
-                                                <tr>
-                                                    <th scope="row" title="@change.App">@AppRelease.Short(change.App)</th>
-                                                    @if (hasStores)
-                                                    {
-                                                        <td>@change.Store</td>
-                                                    }
-                                                    <td class="cap">@Clock.Briefly(change.At)</td>
-                                                    <td>@Version(change.Live, change.Next)</td>
-                                                    <td><ReleaseBadge State="change.State" /></td>
+                                                <tr class="@(app.IsDraft ? "muted" : null)">
+                                                    <th scope="row" title="@app.Name">
+                                                        @if (app.Icon is not null)
+                                                        {
+                                                            <picture>
+                                                                @if (app.Logo is not null)
+                                                                {
+                                                                    <source srcset="@app.Logo" media="(prefers-color-scheme: dark)" />
+                                                                }
+                                                                <img class="logo" src="@app.Icon" alt="" />
+                                                            </picture>
+                                                        }
+                                                        <Anchor Href="@app.Url">@AppRelease.Short(app.Name)</Anchor>
+                                                    </th>
+                                                    <td><Anchor Href="@app.Listing">@app.Store</Anchor></td>
+                                                    <td>@Version(app.Live, app.Next)</td>
+                                                    <td class="wrap"><ReleaseBadge State="app.State" Detail="@app.Detail" /></td>
                                                 </tr>
                                             }
                                         </tbody>
                                     </table>
                                 </div>
-                            </details>
-                        }
+                            }
+                            @if (Dashboard.Releases.Count > 0)
+                            {
+                                <details>
+                                    <summary>Release history</summary>
+                                    <div class="table-wrap">
+                                        <table>
+                                            <thead><tr><th scope="col">App</th>@if (hasStores) { <th scope="col">Store</th> }<th scope="col">Seen</th><th scope="col">Version</th><th scope="col">Status</th></tr></thead>
+                                            <tbody>
+                                                @foreach (var change in Dashboard.Releases)
+                                                {
+                                                    <tr>
+                                                        <th scope="row" title="@change.App">@AppRelease.Short(change.App)</th>
+                                                        @if (hasStores)
+                                                        {
+                                                            <td>@change.Store</td>
+                                                        }
+                                                        <td class="cap">@Clock.Briefly(change.At)</td>
+                                                        <td>@Version(change.Live, change.Next)</td>
+                                                        <td><ReleaseBadge State="change.State" /></td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </details>
+                            }
+                        </ChildContent>
                     </Panel>
                 }
                 @if (Has(Section.Websites))
                 {
                     <Panel Title="Websites" Icon="globe" Section="Section.Websites">
-                        @if (Dashboard.Sites.Count > 0)
-                        {
-                            <div class="table-wrap">
-                                <table>
-                                    <thead><tr><th scope="col">Site</th><th scope="col">Status</th><th scope="col">Certificate expires</th></tr></thead>
-                                    <tbody>
-                                        @foreach (var site in Dashboard.Sites.Select(row => row.Item))
-                                        {
-                                            <tr>
-                                                <th scope="row"><Anchor Href="@site.Url">@site.Url.Split("://")[1].TrimEnd('/')</Anchor></th>
-                                                <td class="wrap">
-                                                    @if (site.IsUp)
-                                                    {
-                                                        <Badge Kind="good">Up</Badge>
-                                                    }
-                                                    else
-                                                    {
-                                                        <Badge Kind="critical">Down: @site.Problem</Badge>
-                                                    }
-                                                </td>
-                                                <td>@(site.CertificateExpires is { } expires ? Day(Clock.DayOf(expires)) : "–")</td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        }
+                        <Overview>
+                            @if (Dashboard.Sites.Count > 0)
+                            {
+                                var down = Dashboard.Sites.Count(row => !row.Item.IsUp);
+                                <div class="overview">
+                                    @if (down > 0)
+                                    {
+                                        <Badge Kind="critical">@down down</Badge>
+                                    }
+                                    @if (down < Dashboard.Sites.Count)
+                                    {
+                                        <Badge Kind="good">@(Dashboard.Sites.Count - down) up</Badge>
+                                    }
+                                    @if (Dashboard.Sites.Min(row => row.Item.CertificateExpires) is { } first)
+                                    {
+                                        <span class="muted">First certificate expires @Day(Clock.DayOf(first))</span>
+                                    }
+                                </div>
+                            }
+                        </Overview>
+                        <ChildContent>
+                            @if (Dashboard.Sites.Count > 0)
+                            {
+                                <div class="table-wrap">
+                                    <table>
+                                        <thead><tr><th scope="col">Site</th><th scope="col">Status</th><th scope="col">Certificate expires</th></tr></thead>
+                                        <tbody>
+                                            @foreach (var site in Dashboard.Sites.Select(row => row.Item))
+                                            {
+                                                <tr>
+                                                    <th scope="row"><Anchor Href="@site.Url">@site.Url.Split("://")[1].TrimEnd('/')</Anchor></th>
+                                                    <td class="wrap">
+                                                        @if (site.IsUp)
+                                                        {
+                                                            <Badge Kind="good">Up</Badge>
+                                                        }
+                                                        else
+                                                        {
+                                                            <Badge Kind="critical">Down: @site.Problem</Badge>
+                                                        }
+                                                    </td>
+                                                    <td>@(site.CertificateExpires is { } expires ? Day(Clock.DayOf(expires)) : "–")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </ChildContent>
                     </Panel>
                 }
             </div>
@@ -125,131 +160,144 @@ else
                 @if (Has(Section.Spending))
                 {
                     <Panel Title="Spending" Icon="credit-card" Section="Section.Spending">
-                        <p>
-                            <span class="value">@Amounts(Dashboard.Total)</span>
-                            <span class="muted">@month</span>
-                            @if (Dashboard.Missing.Count > 0)
+                        <Overview>
+                            @Total
+                        </Overview>
+                        <ChildContent>
+                            @Total
+                            @if (Dashboard.Trend is not null)
                             {
-                                <br /><span class="muted small">Leaves out @string.Join(", ", Dashboard.Missing)</span>
+                                <SpendingChart Dashboard="Dashboard" />
                             }
-                        </p>
-                        @if (Dashboard.Trend is not null)
-                        {
-                            <SpendingChart Dashboard="Dashboard" />
-                        }
-                        @if (Dashboard.Balances.Count > 0)
-                        {
-                            <div class="side-by-side balances">
-                                @foreach (var line in Dashboard.Balances)
-                                {
-                                    <div>
-                                        <div class="muted">
-                                            @line.Name balance
-                                            @if (line.IsLow)
+                            @if (Dashboard.Balances.Count > 0)
+                            {
+                                <div class="side-by-side balances">
+                                    @foreach (var line in Dashboard.Balances)
+                                    {
+                                        <div>
+                                            <div class="muted">
+                                                @line.Name balance
+                                                @if (line.IsLow)
+                                                {
+                                                    <span class="tag aside">Low</span>
+                                                }
+                                            </div>
+                                            <div class="value">@(line.Amount?.ToString() ?? "Unknown")</div>
+                                            @if (line.DaysLeft is { } days)
                                             {
-                                                <span class="tag aside">Low</span>
+                                                <div class="small">Lasts @Clock.Roughly(days)</div>
+                                            }
+                                            @foreach (var (amount, period) in line.Spent)
+                                            {
+                                                <div class="muted small">@amount spent @period</div>
                                             }
                                         </div>
-                                        <div class="value">@(line.Amount?.ToString() ?? "Unknown")</div>
-                                        @if (line.DaysLeft is { } days)
-                                        {
-                                            <div class="small">Lasts @Clock.Roughly(days)</div>
-                                        }
-                                        @foreach (var (amount, period) in line.Spent)
-                                        {
-                                            <div class="muted small">@amount spent @period</div>
-                                        }
-                                    </div>
-                                }
-                            </div>
-                        }
-                        @if (Dashboard.Spending.Count > 1 || Dashboard.Spending.Exists(line => line.Charges.Count > 0))
-                        {
-                            <details>
-                                <summary>Charges by service</summary>
-                                <div class="table-wrap">
-                                    <table class="figures by-month">
-                                        <thead>
-                                            <tr>
-                                                <th scope="col">Charges</th>
-                                                @foreach (var start in Dashboard.Months)
-                                                {
-                                                    <th scope="col">@($"{start:MMM}")</th>
-                                                }
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach (var line in Dashboard.Spending)
-                                            {
-                                                var deleted = line.Charges.FindAll(charge => charge.IsDeleted);
-                                                var current = line.Charges.FindAll(charge => !charge.IsDeleted);
-                                                var shown = current.FindAll(largest.Contains);
-                                                var rest = current.FindAll(charge => !largest.Contains(charge));
-                                                // One more takes no more room than a row that says so.
-                                                if (rest.Count == 1)
-                                                {
-                                                    (shown, rest) = (current, []);
-                                                }
+                                    }
+                                </div>
+                            }
+                            @if (Dashboard.Spending.Count > 1 || Dashboard.Spending.Exists(line => line.Charges.Count > 0))
+                            {
+                                <details>
+                                    <summary>Charges by service</summary>
+                                    <div class="table-wrap">
+                                        <table class="figures by-month">
+                                            <thead>
                                                 <tr>
-                                                    <th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th>
-                                                    @if (line.Months is null)
+                                                    <th scope="col">Charges</th>
+                                                    @foreach (var start in Dashboard.Months)
                                                     {
-                                                        <td colspan="@Dashboard.Months.Count">Unknown</td>
-                                                    }
-                                                    else
-                                                    {
-                                                        @foreach (var amounts in line.Months)
-                                                        {
-                                                            <td title="@(amounts is null ? "Unknown" : null)">@Amounts(amounts ?? [], "–")</td>
-                                                        }
+                                                        <th scope="col">@($"{start:MMM}")</th>
                                                     }
                                                 </tr>
-                                                @foreach (var charge in shown)
+                                            </thead>
+                                            <tbody>
+                                                @foreach (var line in Dashboard.Spending)
                                                 {
-                                                    @Row(charge, "part")
+                                                    var deleted = line.Charges.FindAll(charge => charge.IsDeleted);
+                                                    var current = line.Charges.FindAll(charge => !charge.IsDeleted);
+                                                    var shown = current.FindAll(largest.Contains);
+                                                    var rest = current.FindAll(charge => !largest.Contains(charge));
+                                                    // One more takes no more room than a row that says so.
+                                                    if (rest.Count == 1)
+                                                    {
+                                                        (shown, rest) = (current, []);
+                                                    }
+                                                    <tr>
+                                                        <th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th>
+                                                        @if (line.Months is null)
+                                                        {
+                                                            <td colspan="@Dashboard.Months.Count">Unknown</td>
+                                                        }
+                                                        else
+                                                        {
+                                                            @foreach (var amounts in line.Months)
+                                                            {
+                                                                <td title="@(amounts is null ? "Unknown" : null)">@Amounts(amounts ?? [], "–")</td>
+                                                            }
+                                                        }
+                                                    </tr>
+                                                    @foreach (var charge in shown)
+                                                    {
+                                                        @Row(charge, "part")
+                                                    }
+                                                    @Folded(rest, shown.Count > 0 ? "more" : "charges", line.Name)
+                                                    @* Also when it's only one, so that the rows above are for what's still there. *@
+                                                    @Folded(deleted, "deleted", $"{line.Name} deleted")
                                                 }
-                                                @Folded(rest, shown.Count > 0 ? "more" : "charges", line.Name)
-                                                @* Also when it's only one, so that the rows above are for what's still there. *@
-                                                @Folded(deleted, "deleted", $"{line.Name} deleted")
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </details>
-                        }
-                        @if (Dashboard.Readings.Count > 0)
-                        {
-                            <details>
-                                <summary>Balance history</summary>
-                                <div class="table-wrap">
-                                    <table class="figures">
-                                        <thead><tr><th scope="col">Account</th><th scope="col">Changed</th><th scope="col">Balance</th></tr></thead>
-                                        <tbody>
-                                            @foreach (var (reading, feed) in Dashboard.Readings)
-                                            {
-                                                <tr><th scope="row">@feed.Provider.Name</th><td class="cap">@Clock.When(reading.At)</td><td>@(new Money(reading.Amount, reading.Currency))</td></tr>
-                                            }
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </details>
-                        }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </details>
+                            }
+                            @if (Dashboard.Readings.Count > 0)
+                            {
+                                <details>
+                                    <summary>Balance history</summary>
+                                    <div class="table-wrap">
+                                        <table class="figures">
+                                            <thead><tr><th scope="col">Account</th><th scope="col">Changed</th><th scope="col">Balance</th></tr></thead>
+                                            <tbody>
+                                                @foreach (var (reading, feed) in Dashboard.Readings)
+                                                {
+                                                    <tr><th scope="row">@feed.Provider.Name</th><td class="cap">@Clock.When(reading.At)</td><td>@(new Money(reading.Amount, reading.Currency))</td></tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </details>
+                            }
+                        </ChildContent>
                     </Panel>
                 }
                 @if (Has(Section.Renewals))
                 {
                     <Panel Title="Renewals" Icon="calendar" Section="Section.Renewals">
-                        @if (soon.Count > 0)
-                        {
-                            @Table(soon)
-                        }
-                        @if (later.Count > 0)
-                        {
-                            <details>
-                                <summary>@later.Count later, from @Clock.Date(later[0].Date)</summary>
-                                @Table(later)
-                            </details>
-                        }
+                        <Overview>
+                            @if (Dashboard.Renewals.Count > 0)
+                            {
+                                var next = Dashboard.Renewals[0];
+                                <div class="overview">
+                                    <span>@next.Name <span class="muted">@Day(next.Date)</span></span>
+                                    @if (Dashboard.Renewals.Count > 1)
+                                    {
+                                        <span class="muted">@(Dashboard.Renewals.Count - 1) more after that</span>
+                                    }
+                                </div>
+                            }
+                        </Overview>
+                        <ChildContent>
+                            @if (soon.Count > 0)
+                            {
+                                @Table(soon)
+                            }
+                            @if (later.Count > 0)
+                            {
+                                <details>
+                                    <summary>@later.Count later, from @Clock.Date(later[0].Date)</summary>
+                                    @Table(later)
+                                </details>
+                            }
+                        </ChildContent>
                     </Panel>
                 }
             </div>
@@ -259,27 +307,49 @@ else
     @if (Dashboard.Minutes is { } minutes)
     {
         <Panel Title="@($"{minutes.Feed.Provider.Name} Actions minutes")" Icon="clock" Section="minutes.Feed.Source.Section" Account="minutes.Feed.Connection">
-            <MinutesMeter Minutes="minutes.Item" />
+            <Overview>
+                <MinutesMeter Minutes="minutes.Item" IsBrief />
+            </Overview>
+            <ChildContent>
+                <MinutesMeter Minutes="minutes.Item" />
+            </ChildContent>
         </Panel>
     }
 
     @foreach (var feed in Dashboard.FeedsFor(Section.GitHub))
     {
         <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Icon="@feed.Provider.Id" Section="Section.GitHub" Account="feed.Connection" Hints="[LastPush]">
-            @if (Dashboard.Repos.Count > 0)
-            {
-                <RepoList Repos="Dashboard.Repos" />
-            }
+            <Overview>
+                @if (Dashboard.Repos.Count > 0)
+                {
+                    <RepoList Repos="Dashboard.Repos" IsBrief />
+                }
+            </Overview>
+            <ChildContent>
+                @if (Dashboard.Repos.Count > 0)
+                {
+                    <RepoList Repos="Dashboard.Repos" />
+                }
+            </ChildContent>
         </Panel>
     }
 
     @foreach (var feed in Dashboard.FeedsFor(Section.Resources))
     {
         <Panel @key="feed.Connection.Id" Title="@feed.Provider.Name" Icon="@feed.Provider.Id" Section="Section.Resources" Account="feed.Connection">
-            @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
-            {
-                <ResourceList Resources="resources" Charges="@(Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)?.Charges ?? [])" />
-            }
+            <Overview>
+                @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
+                {
+                    var line = Dashboard.Spending.Find(line => line.Name == feed.Provider.Name);
+                    <ResourceList Resources="resources" Charges="@(line?.Charges ?? [])" ThisMonth="line?.ThisMonth" IsBrief />
+                }
+            </Overview>
+            <ChildContent>
+                @if (feed.Snapshot?.Data?.Resources is { Count: > 0 } resources)
+                {
+                    <ResourceList Resources="resources" Charges="@(Dashboard.Spending.Find(line => line.Name == feed.Provider.Name)?.Charges ?? [])" />
+                }
+            </ChildContent>
         </Panel>
     }
 }
@@ -353,6 +423,17 @@ else
                 <td>@Sum([amount])</td>
             }
         </tr>;
+
+    // What the card is all about, so it's there when it's closed too.
+    RenderFragment Total =>
+        @<p>
+            <span class="value">@Amounts(Dashboard.Total)</span>
+            <span class="muted">@month</span>
+            @if (Dashboard.Missing.Count > 0)
+            {
+                <br /><span class="muted small">Leaves out @string.Join(", ", Dashboard.Missing)</span>
+            }
+        </p>;
 
     // One row for all of them, such as "3 more", until it's opened.
     RenderFragment Folded(List<Charge> charges, string what, string key) =>

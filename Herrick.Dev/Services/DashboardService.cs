@@ -26,7 +26,21 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             connections.Alerts,
             await db.DismissedAlerts.Select(dismissed => dismissed.Key).ToHashSetAsync(),
             await db.SeenAlerts.Select(seen => seen.Key).ToHashSetAsync(),
-            clock);
+            clock)
+        {
+            Closed = await db.ClosedCards.Select(card => card.Title).ToHashSetAsync()
+        };
+    }
+
+    /// <summary>Notes that the user opened or closed a card on the Home page, by its title.</summary>
+    public async Task Fold(string title, bool isOpen)
+    {
+        await using var db = await databases.CreateDbContextAsync();
+        // It can be the same on two pages at once.
+        await db.Database.ExecuteSqlAsync(isOpen
+            ? $"DELETE FROM ClosedCards WHERE Title = {title}"
+            : (FormattableString)$"INSERT OR IGNORE INTO ClosedCards VALUES ({title})");
+        sync.NotifyChanged();
     }
 
     /// <summary>Takes alerts off the dashboard for good. What happens again after that is new.</summary>

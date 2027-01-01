@@ -1,8 +1,12 @@
-<Badge Kind="@look.Kind">@look.Words@(Detail is null || State == ReleaseState.Testing ? null : $", {Detail}")</Badge>
+<Badge Kind="@look.Kind">@(Count is { } count ? $"{count:N0} {Counted}" : look.Words)@(Detail is null || State == ReleaseState.Testing ? null : $", {Detail}")</Badge>
 
 @code {
     [Parameter, EditorRequired] public ReleaseState State { get; set; }
     [Parameter] public string Detail { get; set; }
+    /// <summary>How many are in that state, when it's for several.</summary>
+    [Parameter] public int? Count { get; set; }
+
+    string Counted => State == ReleaseState.None ? "not submitted" : $"{char.ToLowerInvariant(look.Words[0])}{look.Words[1..]}";
 
     (string Kind, string Words) look => State switch
     {

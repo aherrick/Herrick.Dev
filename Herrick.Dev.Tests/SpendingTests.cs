@@ -164,6 +164,27 @@ public sealed class SpendingTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ACardThatIsClosedKeepsItsOverviewAndStaysThatWay()
+    {
+        Charge(("2026-11-02", 6), ("2026-12-03", 2));
+        await Connect();
+        await app.Start();
+        Assert.Contains("Charges by service", await app.Read("/"));
+        await app.Get<DashboardService>().Fold("Spending", isOpen: false);
+        // Twice, as it can be on two pages at once.
+        await app.Get<DashboardService>().Fold("Spending", isOpen: false);
+        await app.Restart();
+        await app.Start();
+        var home = await app.Read("/");
+        Assert.Contains("Spending Updated 10:00 AM $2.00 so far", home);
+        Assert.Contains("Last month was $6.00.", home);
+        Assert.DoesNotContain("Charges by service", home);
+        Assert.DoesNotContain("balance", home);
+        await app.Get<DashboardService>().Fold("Spending", isOpen: true);
+        Assert.Contains("Charges by service", await app.Read("/"));
+    }
+
+    [Fact]
     public async Task AnAccountThatDoesNotKnowTheNewMonthStillKnowsTheOnesBefore()
     {
         Charge(("2026-10-02", 3), ("2026-12-03", 6));

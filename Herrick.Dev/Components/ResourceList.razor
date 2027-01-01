@@ -1,6 +1,22 @@
 @* What's running in an account: what's worth a look, then everything, with when it was used and what it costs. *@
 @inject Clock Clock
 
+@if (IsBrief)
+{
+    <div class="overview">
+        @if (urgent.Count > 0)
+        {
+            <Badge Kind="warning">@urgent.Count.ToString("N0") worth a look</Badge>
+        }
+        <span class="muted">@Count(lines)</span>
+        @if (ThisMonth is { Count: > 0 })
+        {
+            <span class="muted">@Amounts(ThisMonth) this month</span>
+        }
+    </div>
+    return;
+}
+
 @if (urgent.Count + later.Count > 0)
 {
     <h3>Worth a look</h3>
@@ -98,6 +114,11 @@
 
     [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
     [Parameter, EditorRequired] public List<Charge> Charges { get; set; }
+
+    /// <summary>What the account charged, also for what's deleted.</summary>
+    [Parameter] public List<Money> ThisMonth { get; set; }
+    /// <summary>Only how many there are and what they cost.</summary>
+    [Parameter] public bool IsBrief { get; set; }
 
     readonly HashSet<string> open = [];
     List<Line> lines = [];

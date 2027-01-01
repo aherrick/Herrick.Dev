@@ -6,7 +6,7 @@
     <span class="muted">@($"of {Minutes.Included:N0} left. You get new ones {Clock.Until(Clock.MonthStart.AddMonths(1))}.")</span>
 </p>
 <div class="meter @look" aria-hidden="true"><span style="width: @Math.Max(100 - Minutes.Percent, 0)%"></span></div>
-@if (rows.Count > 0)
+@if (rows.Count > 0 && !IsBrief)
 {
     <h3>@($"{Minutes.Used:N0} used")</h3>
     <ol class="runners">
@@ -25,6 +25,9 @@
     const int Largest = 5;
 
     [Parameter, EditorRequired] public BuildMinutes Minutes { get; set; }
+
+    /// <summary>Only what's left.</summary>
+    [Parameter] public bool IsBrief { get; set; }
 
     List<RunnerMinutes> rows = [];
     int most;

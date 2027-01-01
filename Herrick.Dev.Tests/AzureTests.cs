@@ -290,6 +290,8 @@ public sealed class AzureTests : IAsyncDisposable
         // What's gone still counts in its month, and can still be picked for the graph.
         Assert.Contains("Azure – – – $16.50 $4.50 shop (Azure App Service) – – – $7.50 $3.75 Support – – – – $0.75 2 deleted – – – $9.00 –", home);
         Assert.Contains("All services Azure shop (Azure App Service) Support old (Azure App Service), deleted older (Azure App Service), deleted $0", home);
+        await app.Get<DashboardService>().Fold("Azure", isOpen: false);
+        Assert.Contains("Azure Updated 10:00 AM ! 1 worth a look 3 resources $4.50 this month Herrick.Dev", await app.Read("/"));
 
         var account = await app.Read($"/connections/{id}");
         Assert.Contains("Sync status", account);

@@ -24,6 +24,8 @@ When something new needs attention, such as a site that's down, a build that fai
 
 **Needs attention** and **Info** are folded, with only how many things are on them, until something new comes in. Then that one is open, and what came in has a **New** tag. Once you've had it in front of you, it's folded again the next time you come to the page. Click a title to open or fold one yourself.
 
+The other cards are open until you click their title. A closed one only shows what matters most, such as what this month costs or how many builds failed, and stays closed until you open it again.
+
 ## Settings
 
 Your keys go in `%LOCALAPPDATA%\Herrick.Dev\appsettings.json`. The app creates it blank, and picks up what you change within seconds:

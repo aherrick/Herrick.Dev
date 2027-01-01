@@ -1,10 +1,16 @@
-@* A part of the Home page: how fresh it is, a button to refresh it, and what it shows. *@
+@* A part of the Home page: how fresh it is, a button to refresh it, and what it shows. Its title closes it, which leaves an
+   overview. It stays that way until the title is pressed again, also after a restart. *@
 @inject Clock Clock
 @inject SyncService Sync
+@inject DashboardService Dashboards
 
 <section class="card">
     <div class="head">
-        <h2><Icon Name="@Icon" />@Title</h2>
+        <h2>
+            <button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="Fold">
+                <Icon Name="@Icon" /><span>@Title</span>
+            </button>
+        </h2>
         <span class="freshness">
             @if (synced.Count > 0)
             {
@@ -17,7 +23,7 @@
                     @(feed.IsUnknown ? "Unknown" : $"last updated {Clock.When(feed.Snapshot.SucceededAt.Value)}")
                 </Badge>
             }
-            @foreach (var hint in Hints)
+            @foreach (var hint in isOpen ? Hints : [])
             {
                 <span class="muted">@hint</span>
             }
@@ -27,7 +33,7 @@
             <SyncButton IsIcon IsBusy="isSyncing" Wanted="(connection, source) => Account is null ? source.Section == Section : connection.Id == Account.Id" />
         }
     </div>
-    @ChildContent
+    @(isOpen ? ChildContent : Overview)
 </section>
 
 @code {
@@ -38,12 +44,15 @@
     [Parameter, EditorRequired] public Section Section { get; set; }
     /// <summary>The account it's about, or null when it brings together what several have.</summary>
     [Parameter] public Connection Account { get; set; }
-    /// <summary>What else to say beside its title, in a few words each.</summary>
+    /// <summary>What else to say beside its title while it's open, in a few words each.</summary>
     [Parameter] public string[] Hints { get; set; } = [];
     [Parameter] public RenderFragment ChildContent { get; set; }
+    /// <summary>What matters most of that, for when it's closed.</summary>
+    [Parameter, EditorRequired] public RenderFragment Overview { get; set; }
 
     List<Feed> feeds = [];
     List<Feed> synced = [];
+    bool isOpen;
 
     bool isSyncing => feeds.Exists(feed => Sync.IsSyncing(feed.Connection, feed.Source));
 
@@ -51,5 +60,12 @@
     {
         feeds = Dashboard.FeedsFor(Section).FindAll(feed => Account is null || Account == feed.Connection);
         synced = feeds.FindAll(feed => !feed.IsUnknown && !feed.HasProblem);
+        isOpen = !Dashboard.Closed.Contains(Title);
+    }
+
+    Task Fold()
+    {
+        isOpen = !isOpen;
+        return Dashboards.Fold(Title, isOpen);
     }
 }

@@ -21,9 +21,9 @@ img.logo { margin-left: 1px; border-radius: 22%; box-shadow: 0 0 0 1px var(--axi
 .welcome p { margin: 0 0 24px; }
 .welcome .button { margin-bottom: 24px; }
 
-/* Both columns end at the same height, until something that's opened makes one much longer. */
+/* Both columns end at the same height, until something that's opened or a card that's closed makes one much longer. */
 .columns { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
-.columns:has(details[open]) { align-items: start; }
+.columns:has(details[open], h2 > [aria-expanded="false"]) { align-items: start; }
 .columns > div { display: flex; flex-direction: column; min-width: 0; }
 .columns > div > :last-child { flex: 1; }
 .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); margin: 12px 0; }

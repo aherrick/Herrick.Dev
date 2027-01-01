@@ -322,6 +322,10 @@ public sealed class GitHubTests : IAsyncDisposable
         await app.Start();
         // They're all the same user's, so the name goes without.
         Assert.Contains($"GitHub Updated 10:00 AM Times are the last push {expected}", await app.Read("/"));
+        await app.Get<DashboardService>().Fold("GitHub", isOpen: false);
+        var overview = await app.Read("/");
+        Assert.Matches($"GitHub Updated 10:00 AM {expected[0]} 1 (without builds|[a-z ]+) 1 repository", overview);
+        Assert.DoesNotContain("repo-1", overview[overview.LastIndexOf("GitHub Updated")..]);
     }
 
     [Fact]

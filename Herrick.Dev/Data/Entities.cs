@@ -129,3 +129,9 @@ public sealed class SeenAlert
     /// <summary>The same as for one that's dismissed.</summary>
     public string Key { get; set; }
 }
+
+/// <summary>A card on the Home page that the user closed. All others are open.</summary>
+public sealed class ClosedCard
+{
+    public string Title { get; set; }
+}

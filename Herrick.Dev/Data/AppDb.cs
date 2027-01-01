@@ -21,6 +21,8 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 
     public DbSet<SeenAlert> SeenAlerts => Set<SeenAlert>();
 
+    public DbSet<ClosedCard> ClosedCards => Set<ClosedCard>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
         // SQLite can't compare or sort a DateTimeOffset, so times are stored as numbers that sort.
@@ -50,6 +52,7 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
         model.Entity<BalanceReading>().HasIndex(b => new { b.ConnectionId, b.At });
         model.Entity<DismissedAlert>().HasKey(dismissed => dismissed.Key);
         model.Entity<SeenAlert>().HasKey(seen => seen.Key);
+        model.Entity<ClosedCard>().HasKey(card => card.Title);
     }
 
     // States are saved by name, so that adding one later can't change what's stored.

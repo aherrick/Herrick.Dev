@@ -15,7 +15,7 @@ partial class AppDbModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230080229_Seen";
+    public override string LastMigrationId => "20270101214837_ClosedCards";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -45,6 +45,16 @@ partial class AppDbModelSnapshot : ModelSnapshot
                 b.HasIndex("ConnectionId", "At");
 
                 b.ToTable("Balances");
+            });
+
+        modelBuilder.Entity("Herrick.Dev.Data.ClosedCard", b =>
+            {
+                b.Property<string>("Title")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Title");
+
+                b.ToTable("ClosedCards");
             });
 
         modelBuilder.Entity("Herrick.Dev.Data.Connection", b =>

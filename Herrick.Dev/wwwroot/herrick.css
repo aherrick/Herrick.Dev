@@ -56,7 +56,7 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--grid);
 .head h1, .head h2, .head h3 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
 .head:has(> .freshness) { flex-wrap: nowrap; }
-h2 > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--ink-2); }
+h2 > svg, h2 > .fold > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--ink-2); }
 h2 .state > .badge { margin-top: 3px; }
 /* It's balanced, or a time that takes two lines could have only its AM on the second. */
 .freshness { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; text-wrap: balance; }
@@ -88,7 +88,7 @@ button:disabled { cursor: default; opacity: .6; }
 .danger { border-color: var(--critical); }
 .icon { flex: none; padding: 6px; border: 0; color: var(--ink-2); background: none; line-height: 0; }
 .icon:hover { color: var(--ink); }
-.icon svg, h2 > svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon svg, h2 > svg, h2 > .fold > svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* It turns until what's on its card is back. */
 .icon:disabled { color: var(--accent); opacity: 1; }
 .icon:disabled svg { animation: turn 1s linear infinite; }
@@ -132,7 +132,9 @@ tbody th { font-weight: 500; }
 
 /* What's folded away. A part of a card says in gray what it is. In a list, it's the name of the row that opens it, a .fold.
    A card with what you only have to see once folds as a whole. Its title is a .fold then, with how many things are on it in
-   gray. It's open while there's something new on it, and closed the next time. */
+   gray. It's open while there's something new on it, and closed the next time.
+   Any other card with data folds too, by its title with the icon. It starts open, and stays how the user left it. Closed, it
+   keeps its .head, and below that is what matters most on it: its .value, or an .overview with a few badges and words. */
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--ink-2); }
 .fold { padding: 0; border: 0; background: none; font-weight: 600; white-space: normal; text-align: left; }
@@ -144,8 +146,12 @@ h2:has(> .fold) { flex: 1; }
 h2 > .fold { display: flex; gap: 8px; width: 100%; padding: 5.5px 0; font-weight: inherit; }
 h2 > .fold::before { width: 12px; }
 h2 > .fold > .muted { font-weight: 400; }
+/* Beside how fresh the card is or how to arrange it, only the title opens it. It's as high as the refresh icon then. */
+.head:has(> .freshness, > .pick-one) > h2 { flex: 0 1 auto; }
+.head:has(> .freshness) > h2 > .fold { padding: 2.4px 0; }
 h2 > .fold:hover { text-decoration: none; }
-h2 > .fold:hover > .state > :last-child { text-decoration: underline; }
+h2 > .fold:hover > svg + span, h2 > .fold:hover > .state > :last-child { text-decoration: underline; }
+.overview { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {
     .icon:disabled svg { animation: none; }
