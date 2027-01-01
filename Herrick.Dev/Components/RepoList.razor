@@ -4,14 +4,13 @@
 
 @if (IsBrief)
 {
+    var repos = Repos.Select(row => row.Item).DistinctBy(repo => repo.Name).ToList();
     <div class="overview">
-        @foreach (var group in Repos.DistinctBy(row => row.Item.Name).Select(row => row.Item)
-            .GroupBy(repo => repo.Builds.Count == 0 ? null : State(Worst(repo)), Worst)
-            .OrderBy(group => group.First() is { } build ? Array.IndexOf(WorstFirst, build.Result) : WorstFirst.Length))
+        @foreach (var ((_, kind, words), count) in repos.CountBy(Look).OrderBy(look => look.Key.Order))
         {
-            <Badge Kind="@(group.Key is null ? "off" : Kind(group.First()))">@($"{group.Count():N0} {group.Key ?? "without builds"}")</Badge>
+            <Badge Kind="@kind">@($"{count:N0} {words}")</Badge>
         }
-        <span class="muted">@Repos.DistinctBy(row => row.Item.Name).Count().ToString("N0") @(Repos.DistinctBy(row => row.Item.Name).Count() == 1 ? "repository" : "repositories")</span>
+        <span class="muted">@($"{repos.Count:N0} {(repos.Count == 1 ? "repository" : "repositories")}")</span>
     </div>
     return;
 }
@@ -65,6 +64,10 @@
     }
 
     static Build Worst(Repo repo) => repo.Builds.MinBy(build => Array.IndexOf(WorstFirst, build.Result));
+
+    // What several repositories have in common, after how many they are.
+    static (int Order, string Kind, string Words) Look(Repo repo) => Worst(repo) is not { } worst ? (WorstFirst.Length, "off", "without builds")
+        : (Array.IndexOf(WorstFirst, worst.Result), Kind(worst), worst.Result == BuildResult.Unknown ? "with unknown builds" : State(worst));
 
     // "Release failed" or "2 failed", and only how many passed when they all did.
     static string Summary(Repo repo)

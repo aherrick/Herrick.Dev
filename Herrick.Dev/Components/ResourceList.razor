@@ -9,9 +9,9 @@
             <Badge Kind="warning">@urgent.Count.ToString("N0") worth a look</Badge>
         }
         <span class="muted">@Count(lines)</span>
-        @if (ThisMonth is { Count: > 0 })
+        @if (ThisMonth is not null)
         {
-            <span class="muted">@Amounts(ThisMonth) this month</span>
+            <span class="muted">@(Sum(ThisMonth) == 0 ? "No charges yet" : Amounts(ThisMonth)) this month</span>
         }
     </div>
     return;
@@ -115,7 +115,7 @@
     [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
     [Parameter, EditorRequired] public List<Charge> Charges { get; set; }
 
-    /// <summary>What the account charged, also for what's deleted.</summary>
+    /// <summary>What the account charged, also for what's deleted. Null when that isn't known.</summary>
     [Parameter] public List<Money> ThisMonth { get; set; }
     /// <summary>Only how many there are and what they cost.</summary>
     [Parameter] public bool IsBrief { get; set; }

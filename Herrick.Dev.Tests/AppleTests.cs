@@ -222,7 +222,7 @@ public sealed class AppleTests : IAsyncDisposable
         await app.Start();
         Assert.Contains("App Store Version Status Reef iOS App Store 1.0 … Waiting for review Tides iOS App Store 1.0 → 1.1 … In review Harbor iOS App Store 2.0 → 2.1 – Draft Atlas iOS App Store 0.1 – Draft", await app.Read("/"));
         await app.Get<DashboardService>().Fold("Apps", isOpen: false);
-        Assert.Contains("Apps Updated 10:00 AM … 1 waiting for review … 1 in review – 2 draft", await app.Read("/"));
+        Assert.Contains("Apps Updated 10:00 AM … 1 waiting for review … 1 in review – 2 drafts", await app.Read("/"));
     }
 
     [Fact]

@@ -116,7 +116,7 @@ else
                                     }
                                     @if (Dashboard.Sites.Min(row => row.Item.CertificateExpires) is { } first)
                                     {
-                                        <span class="muted">First certificate expires @Day(Clock.DayOf(first))</span>
+                                        <span class="muted">@(Clock.DayOf(first) < Clock.Today ? "A certificate expired" : "First certificate expires") @Day(Clock.DayOf(first))</span>
                                     }
                                 </div>
                             }

@@ -290,6 +290,9 @@ public sealed class GitHubTests : IAsyncDisposable
         var dashboard = await Connect();
         Assert.Equal(["ada/repo-1 Passed", "ada/repo-3 Unknown"], dashboard.Repos.Select(row => $"{row.Item.Name} {Assert.Single(row.Item.Builds).Result}"));
         Assert.Empty(dashboard.Alerts);
+        await app.Start();
+        await app.Get<DashboardService>().Fold("GitHub", isOpen: false);
+        Assert.Contains("GitHub Updated 10:00 AM ! 1 with unknown builds ✓ 1 passed 2 repositories", await app.Read("/"));
     }
 
     [Fact]
@@ -307,14 +310,14 @@ public sealed class GitHubTests : IAsyncDisposable
     static Snapshot Builds(Dashboard dashboard) => dashboard.Connections[0].Snapshots.Single(snapshot => snapshot.Source == "builds");
 
     [Theory]
-    [InlineData("✓ repo-1 2 passed yesterday ✓ First 9:00 AM ✓ Second 8:00 AM", "SUCCESS", "SUCCESS")]
-    [InlineData("✕ repo-1 Second failed yesterday ✓ First 9:00 AM ✕ Second failed, 8:00 AM Run again", "SUCCESS", "FAILURE")]
-    [InlineData("✕ repo-1 2 failed yesterday", "FAILURE", "TIMED_OUT")]
-    [InlineData("✕ repo-1 Second failed yesterday … First running", null, "FAILURE")]
-    [InlineData("… repo-1 First running yesterday", null, "SUCCESS")]
-    [InlineData("– repo-1 First action required yesterday – First action required, 9:00 AM", "ACTION_REQUIRED", "SUCCESS")]
-    [InlineData("– repo-1 No builds yet yesterday", "never", "never")]
-    public async Task ARepositoryIsOneLineThatSaysWhatMattersMost(string expected, string first, string second)
+    [InlineData("✓ repo-1 2 passed yesterday ✓ First 9:00 AM ✓ Second 8:00 AM", "✓ 1 passed", "SUCCESS", "SUCCESS")]
+    [InlineData("✕ repo-1 Second failed yesterday ✓ First 9:00 AM ✕ Second failed, 8:00 AM Run again", "✕ 1 failed", "SUCCESS", "FAILURE")]
+    [InlineData("✕ repo-1 2 failed yesterday", "✕ 1 failed", "FAILURE", "TIMED_OUT")]
+    [InlineData("✕ repo-1 Second failed yesterday … First running", "✕ 1 failed", null, "FAILURE")]
+    [InlineData("… repo-1 First running yesterday", "… 1 running", null, "SUCCESS")]
+    [InlineData("– repo-1 First action required yesterday – First action required, 9:00 AM", "– 1 action required", "ACTION_REQUIRED", "SUCCESS")]
+    [InlineData("– repo-1 No builds yet yesterday", "– 1 without builds", "never", "never")]
+    public async Task ARepositoryIsOneLineThatSaysWhatMattersMost(string expected, string overview, string first, string second)
     {
         workflows.Clear();
         workflows.AddRange([("First", first), ("Second", second)]);
@@ -323,9 +326,7 @@ public sealed class GitHubTests : IAsyncDisposable
         // They're all the same user's, so the name goes without.
         Assert.Contains($"GitHub Updated 10:00 AM Times are the last push {expected}", await app.Read("/"));
         await app.Get<DashboardService>().Fold("GitHub", isOpen: false);
-        var overview = await app.Read("/");
-        Assert.Matches($"GitHub Updated 10:00 AM {expected[0]} 1 (without builds|[a-z ]+) 1 repository", overview);
-        Assert.DoesNotContain("repo-1", overview[overview.LastIndexOf("GitHub Updated")..]);
+        Assert.Contains($"GitHub Updated 10:00 AM {overview} 1 repository", await app.Read("/"));
     }
 
     [Fact]
@@ -408,6 +409,8 @@ public sealed class GitHubTests : IAsyncDisposable
             // The 300 on Windows cost as much as 500 on Linux, and those of a public repository are free.
             Assert.Contains($"GitHub Actions minutes Updated 10:00 AM {expected} You get new ones in 17 days. 1,200 used app Linux 600 app Windows 500 api Linux 100 GitHub Updated", home);
             Assert.Equal(["https://github.com/ada/app/actions", "https://github.com/ada/api/actions"], minutes.Item.Runners.Select(runner => runner.Url).Distinct());
+            await app.Get<DashboardService>().Fold("GitHub Actions minutes", isOpen: false);
+            Assert.Contains($"{expected} You get new ones in 17 days. GitHub Updated", await app.Read("/"));
         }
     }
 

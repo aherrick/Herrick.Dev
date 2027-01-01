@@ -55,7 +55,11 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--grid);
 .head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
 .head h1, .head h2, .head h3 { margin: 0; }
 .head > :last-child:not(:first-child) { margin-left: auto; }
+/* Where it's narrow, how fresh it is goes on two lines before the title does. With its button, that needs 140 pixels. A warning
+   there needs more, so then the title gives way as well. */
 .head:has(> .freshness) { flex-wrap: nowrap; }
+.head:has(> .freshness) > h2 { flex: none; max-width: calc(100% - 140px); }
+.head:has(> .freshness > .state) > h2 { flex: initial; }
 h2 > svg, h2 > .fold > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--ink-2); }
 h2 .state > .badge { margin-top: 3px; }
 /* It's balanced, or a time that takes two lines could have only its AM on the second. */
@@ -141,14 +145,15 @@ summary { cursor: pointer; color: var(--ink-2); }
 .fold:hover { background: none; text-decoration: underline; }
 .fold::before { content: "▸"; display: inline-block; width: 20px; }
 .fold[aria-expanded="true"]::before, [open] > summary > .fold::before { content: "▾"; }
-/* All of the card's top opens it. It's as high as a button, so that the title stays where it is when there's one beside it. */
-h2:has(> .fold) { flex: 1; }
+/* All of the card's top opens it, except for the buttons there. The title is as high as one of those, so that it stays where it
+   is when there's one beside it. Otherwise it's as high as the refresh icon. */
+.head:has(> h2 > .fold) { position: relative; }
+.head > h2 > .fold::after { content: ""; position: absolute; inset: 0; }
+.head:has(> h2 > .fold) > :not(h2, .freshness) { position: relative; }
 h2 > .fold { display: flex; gap: 8px; width: 100%; padding: 5.5px 0; font-weight: inherit; }
 h2 > .fold::before { width: 12px; }
 h2 > .fold > .muted { font-weight: 400; }
-/* Beside how fresh the card is or how to arrange it, only the title opens it. It's as high as the refresh icon then. */
-.head:has(> .freshness, > .pick-one) > h2 { flex: 0 1 auto; }
-.head:has(> .freshness) > h2 > .fold { padding: 2.4px 0; }
+.head:has(> .freshness) > h2 > .fold, .card > h2 > .fold { padding: 2.4px 0; }
 h2 > .fold:hover { text-decoration: none; }
 h2 > .fold:hover > svg + span, h2 > .fold:hover > .state > :last-child { text-decoration: underline; }
 .overview { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }

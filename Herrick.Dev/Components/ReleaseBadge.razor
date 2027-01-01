@@ -6,7 +6,12 @@
     /// <summary>How many are in that state, when it's for several.</summary>
     [Parameter] public int? Count { get; set; }
 
-    string Counted => State == ReleaseState.None ? "not submitted" : $"{char.ToLowerInvariant(look.Words[0])}{look.Words[1..]}";
+    string Counted => State switch
+    {
+        ReleaseState.Draft when Count > 1 => "drafts",
+        ReleaseState.None => "not submitted",
+        _ => $"{char.ToLowerInvariant(look.Words[0])}{look.Words[1..]}"
+    };
 
     (string Kind, string Words) look => State switch
     {

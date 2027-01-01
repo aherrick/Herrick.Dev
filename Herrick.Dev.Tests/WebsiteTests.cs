@@ -82,6 +82,19 @@ public sealed class WebsiteTests : IAsyncLifetime
         Assert.Equal(["down", "down"], visits);
     }
 
+    [Theory]
+    [InlineData(0, "Websites Updated 10:00 AM ✕ 2 down ✓ 1 up First certificate expires Dec 20 (in 5 days) Renewals Updated 10:00 AM example.com Dec 30 (in 15 days) Herrick.Dev")]
+    [InlineData(6, "✕ 2 down ✓ 1 up A certificate expired Dec 20 (yesterday) Renewals Updated Dec 15 example.com Dec 30 (in 9 days) Herrick.Dev")]
+    public async Task ClosedCardsSayHowTheSitesAreAndWhatExpiresNext(int daysLater, string expected)
+    {
+        await Connect($"{http}/home\n{http}/down\n{https}/home", "example.com");
+        await app.Start();
+        await app.Get<DashboardService>().Fold("Websites", isOpen: false);
+        await app.Get<DashboardService>().Fold("Renewals", isOpen: false);
+        app.Time.Now += TimeSpan.FromDays(daysLater);
+        Assert.Contains(expected, await app.Read("/"));
+    }
+
     [Fact]
     public async Task ASiteThatFailsOnceIsStillUp()
     {
