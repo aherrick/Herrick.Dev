@@ -181,12 +181,14 @@ else
                                         <tbody>
                                             @foreach (var line in Dashboard.Spending)
                                             {
-                                                var shown = line.Charges.FindAll(largest.Contains);
-                                                var rest = line.Charges.FindAll(charge => !largest.Contains(charge));
+                                                var deleted = line.Charges.FindAll(charge => charge.IsDeleted);
+                                                var current = line.Charges.FindAll(charge => !charge.IsDeleted);
+                                                var shown = current.FindAll(largest.Contains);
+                                                var rest = current.FindAll(charge => !largest.Contains(charge));
                                                 // One more takes no more room than a row that says so.
                                                 if (rest.Count == 1)
                                                 {
-                                                    (shown, rest) = (line.Charges, []);
+                                                    (shown, rest) = (current, []);
                                                 }
                                                 <tr>
                                                     <th scope="row"><Anchor Href="@line.Url">@line.Name</Anchor></th>
@@ -206,24 +208,9 @@ else
                                                 {
                                                     @Row(charge, "part")
                                                 }
-                                                @if (rest.Count > 0)
-                                                {
-                                                    var isOpen = open.Contains(line.Name);
-                                                    <tr class="part">
-                                                        <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(line.Name)">@rest.Count @(shown.Count > 0 ? "more" : "charges")</button></td>
-                                                        @for (var index = 0; index < Dashboard.Months.Count; index++)
-                                                        {
-                                                            <td>@Sum(rest.Select(charge => charge.Months[index]))</td>
-                                                        }
-                                                    </tr>
-                                                    @if (isOpen)
-                                                    {
-                                                        @foreach (var charge in rest)
-                                                        {
-                                                            @Row(charge, "part within")
-                                                        }
-                                                    }
-                                                }
+                                                @Folded(rest, shown.Count > 0 ? "more" : "charges", line.Name)
+                                                @* Also when it's only one, so that the rows above are for what's still there. *@
+                                                @Folded(deleted, "deleted", $"{line.Name} deleted")
                                             }
                                         </tbody>
                                     </table>
@@ -335,17 +322,17 @@ else
         soon = Dashboard.Renewals.FindAll(line => line.Date <= limit);
         later = Dashboard.Renewals.FindAll(line => line.Date > limit);
         // Of all accounts together, so that one with only small charges takes a single row. Currencies can't be compared.
-        largest = [.. Dashboard.Spending.SelectMany(line => line.Charges).GroupBy(charge => charge.ThisMonth.Currency)
+        largest = [.. Dashboard.Spending.SelectMany(line => line.Charges).Where(charge => !charge.IsDeleted).GroupBy(charge => charge.ThisMonth.Currency)
             .SelectMany(group => group.OrderByDescending(charge => charge.Total).Take(Largest))];
     }
 
     bool Has(Section section) => Dashboard.FeedsFor(section).Count > 0;
 
-    void Fold(string account)
+    void Fold(string key)
     {
-        if (!open.Remove(account))
+        if (!open.Remove(key))
         {
-            open.Add(account);
+            open.Add(key);
         }
     }
 
@@ -360,18 +347,35 @@ else
 
     static RenderFragment Row(Charge charge, string look) =>
         @<tr class="@look">
-            <td>
-                @charge.Item&#32;
-                @if (charge.IsDeleted)
-                {
-                    <span class="tag off aside">Deleted</span>
-                }
-            </td>
+            <td>@charge.Item</td>
             @foreach (var amount in charge.Months)
             {
                 <td>@Sum([amount])</td>
             }
         </tr>;
+
+    // One row for all of them, such as "3 more", until it's opened.
+    RenderFragment Folded(List<Charge> charges, string what, string key) =>
+        @<text>
+            @if (charges.Count > 0)
+            {
+                var isOpen = open.Contains(key);
+                <tr class="part">
+                    <td><button type="button" class="fold" aria-expanded="@(isOpen ? "true" : "false")" @onclick="() => Fold(key)">@charges.Count @what</button></td>
+                    @for (var index = 0; index < Dashboard.Months.Count; index++)
+                    {
+                        <td>@Sum(charges.Select(charge => charge.Months[index]))</td>
+                    }
+                </tr>
+                @if (isOpen)
+                {
+                    @foreach (var charge in charges)
+                    {
+                        @Row(charge, "part within")
+                    }
+                }
+            }
+        </text>;
 
     RenderFragment Table(List<RenewalLine> lines) =>
         @<div class="table-wrap">

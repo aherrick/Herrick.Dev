@@ -47,7 +47,6 @@ form p { margin-top: 4px; }
 .choices input { width: auto; margin: 0; }
 
 .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; color: #0b0b0b; background: var(--warning); }
-.tag.off { color: var(--ink-2); background: var(--wash); }
 .tag.new { color: #ffffff; background: var(--accent); }
 
 .alerts li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

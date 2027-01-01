@@ -82,7 +82,7 @@ public sealed record SpendingLine(string Name, List<List<Money>> Months, string 
     /// <summary>What a month can cost before it needs attention. Zero when there's no limit.</summary>
     public decimal Budget { get; init; }
 
-    /// <summary>What it's made of, the most expensive first. Empty when that isn't known.</summary>
+    /// <summary>What it's made of: what's still there, then what's deleted, each with the most expensive first. Empty when that isn't known.</summary>
     public List<Charge> Charges { get; init; } = [];
 }
 
@@ -414,7 +414,7 @@ public sealed class Dashboard
                 // One made since the resources were listed isn't among them either. Azure's days are in UTC.
                 IsDeleted = group.Key.Resource is not null && listed?.Contains(group.Key.Resource) == false
                     && group.Min(day => day.Date) < DateOnly.FromDateTime(listing.SucceededAt.Value.UtcDateTime)
-            }).OrderByDescending(charge => charge.Total)];
+            }).OrderBy(charge => charge.IsDeleted).ThenByDescending(charge => charge.Total)];
         // A month without charges has none, rather than some that come to zero.
         List<List<Money>> months = [.. Months.Select((month, index) => IsKnown(feed, month)
             ? Money.Total(charges.Select(charge => charge.Months[index]).Where(money => money.Amount != 0)) : null)];

@@ -112,16 +112,28 @@ public sealed class AzureTests : IAsyncDisposable
         string.Concat(charges.Select(charge => $"""[{charge.Amount},{charge.Date},"/subscriptions/sub-1/{charge.App}","Azure App Service","USD"],""")) + "[0.75,"));
 
     [Fact]
-    public async Task AChargeForSomethingDeletedSaysSo()
+    public async Task ChargesForSomethingDeletedComeLast()
     {
         const string Sites = "resourcegroups/web/providers/microsoft.web/sites";
-        AlsoCharged(($"{Sites}/old", "20261130", 5), ($"{Sites}/gone", "20261214", 4), ($"{Sites}/new", "20261215", 3), ("providers/microsoft.capacity/reservations/plan", "20261201", 2));
-        static IEnumerable<string> Deleted(Dashboard dashboard) => Assert.Single(dashboard.Spending).Charges.Where(charge => charge.IsDeleted).Select(charge => charge.Item);
+        AlsoCharged(($"{Sites}/old", "20261130", 50), ($"{Sites}/gone", "20261214", 4), ($"{Sites}/new", "20261215", 3), ("providers/microsoft.capacity/reservations/plan", "20261201", 2));
+        static IEnumerable<string> Charges(Dashboard dashboard) => Assert.Single(dashboard.Spending).Charges.Select(charge => $"{(charge.IsDeleted ? "deleted " : "")}{charge.Item.Split(' ')[0]}");
         await Connect();
         // The new one was made on the day the resources were listed, so it may have come after that. A reservation isn't listed with them.
-        Assert.Equal(["old (Azure App Service)", "gone (Azure App Service)"], Deleted(await app.Dashboard()));
+        Assert.Equal(["shop", "new", "plan", "Support", "deleted old", "deleted gone"], Charges(await app.Dashboard()));
         // The next list doesn't have it either.
-        Assert.Equal(["old (Azure App Service)", "gone (Azure App Service)", "new (Azure App Service)"], Deleted(await app.SyncAfter(TimeSpan.FromDays(1))));
+        Assert.Equal(["shop", "plan", "Support", "deleted old", "deleted gone", "deleted new"], Charges(await app.SyncAfter(TimeSpan.FromDays(1))));
+    }
+
+    [Theory]
+    [InlineData(1, "1 deleted – – – – $20.00")]
+    // Together they'd be the ten largest.
+    [InlineData(10, "10 deleted – – – – $200.00")]
+    public async Task WhatWasDeletedIsFoldedUnderWhatIsStillThere(int count, string expected)
+    {
+        AlsoCharged([.. Enumerable.Range(1, count).Select(number => ($"resourcegroups/web/providers/microsoft.web/sites/old-{number}", "20261214", 20))]);
+        await Connect();
+        await app.Start();
+        Assert.Contains($"shop (Azure App Service) – – – $7.50 $3.75 Support – – – – $0.75 {expected} Azure Updated", await app.Read("/"));
     }
 
     [Fact]
@@ -275,9 +287,9 @@ public sealed class AzureTests : IAsyncDisposable
         Assert.Contains("1 that costs nothing or can wait Name Why This month main Left over. The Application Insights it watched, blog, was deleted. –", home);
         Assert.Contains("All 3 resources By group", home);
         Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", home);
-        // What's gone still has its charges.
-        Assert.Contains("Azure – – – $16.50 $4.50 shop (Azure App Service) – – – $7.50 $3.75 old (Azure App Service) Deleted – – – $5.00 – older (Azure App Service) Deleted – – – $4.00 – Support – – – – $0.75",
-            home);
+        // What's gone still counts in its month, and can still be picked for the graph.
+        Assert.Contains("Azure – – – $16.50 $4.50 shop (Azure App Service) – – – $7.50 $3.75 Support – – – – $0.75 2 deleted – – – $9.00 –", home);
+        Assert.Contains("All services Azure shop (Azure App Service) Support old (Azure App Service), deleted older (Azure App Service), deleted $0", home);
 
         var account = await app.Read($"/connections/{id}");
         Assert.Contains("Sync status", account);

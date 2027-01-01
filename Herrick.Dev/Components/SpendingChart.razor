@@ -11,7 +11,7 @@
             <option class="account" value="@account.Name">@account.Name</option>
             @foreach (var charge in account.Charges)
             {
-                <option value="@Key(account, charge)">&emsp;@charge.Item</option>
+                <option value="@Key(account, charge)">&emsp;@charge.Item@(charge.IsDeleted ? ", deleted" : null)</option>
             }
         }
     </select>
