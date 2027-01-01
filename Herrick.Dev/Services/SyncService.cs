@@ -151,15 +151,30 @@ public sealed class SyncService(IDbContextFactory<AppDb> databases, IEnumerable<
         }
 
         await RecordHistory(db, connection, source, snapshot.Data, outcome.Data, now, ct);
+        snapshot.NextAttemptAt = Next(source, outcome.Data, snapshot.SucceededAt, now);
         snapshot.Data = outcome.Data;
         snapshot.SucceededAt = now;
         snapshot.Failures = 0;
+    }
+
+    // When to ask again after an answer. The one before it was at the time given, if there was one.
+    DateTimeOffset Next(Source source, SourceData data, DateTimeOffset? before, DateTimeOffset now)
+    {
         // An app in review is watched more closely.
-        var isInReview = outcome.Data.Apps.Exists(app => app.State is ReleaseState.WaitingForReview or ReleaseState.InReview);
+        var isInReview = data.Apps.Exists(app => app.State is ReleaseState.WaitingForReview or ReleaseState.InReview);
         var next = now + (isInReview ? TimeSpan.FromMinutes(10) : source.Every);
-        // Nobody knows what a new month costs until it's asked for, so that doesn't wait for the rest of the day.
+        if (source.Section != Section.Spending)
+        {
+            return next;
+        }
+        // What a new month costs is asked for as soon as it begins. There's hardly anything to tell by then, so the usual
+        // check still comes at its own time.
+        if (before < clock.StartOf(clock.MonthStart) && before + source.Every is { } usual && usual > now)
+        {
+            return usual;
+        }
         var month = clock.StartOf(clock.MonthStart.AddMonths(1));
-        snapshot.NextAttemptAt = source.Section == Section.Spending && month < next ? month : next;
+        return month < next ? month : next;
     }
 
     // One minute, then two, four and so on, up to the source's usual interval or an hour. A provider that asks for longer

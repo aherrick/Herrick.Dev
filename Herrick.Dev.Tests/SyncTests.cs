@@ -140,9 +140,25 @@ public sealed partial class SyncTests : IAsyncDisposable
         // A minute to midnight, and then midnight.
         Assert.Equal(["customer/balance"], await Asked(new(13, 59, 0)));
         Assert.Equal(["customer/balance", "costs/export/json"], await Asked(TimeSpan.FromMinutes(1)));
-        // From there it's once a day again.
+        // There's more to tell by 10:00 AM, when it's asked every day.
+        Assert.Equal(["customer/balance"], await Asked(new(9, 59, 0)));
+        Assert.Equal(["costs/export/json"], await Asked(TimeSpan.FromMinutes(1)));
         Assert.Equal(["customer/balance"], await Asked(new(23, 59, 0)));
         Assert.Equal(["costs/export/json"], await Asked(TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
+    public async Task TheUsualTimeStaysWhenANewMonthCantBeAskedForAtFirst()
+    {
+        static Snapshot Spending(Dashboard dashboard) => dashboard.Connections[0].Snapshots.Single(snapshot => snapshot.Source == "spending");
+        await ConnectBrightData();
+        // The morning of December 31.
+        var before = Spending(await app.SyncAfter(TimeSpan.FromDays(16))).SucceededAt.Value;
+        app.Providers.IsOffline = true;
+        await app.SyncAfter(TimeSpan.FromHours(14));
+        app.Providers.IsOffline = false;
+        var snapshot = Spending(await app.SyncAfter(TimeSpan.FromMinutes(1)));
+        Assert.Equal((app.Time.Now, before.AddDays(1)), (snapshot.SucceededAt, snapshot.NextAttemptAt));
     }
 
     [Fact]

@@ -66,8 +66,8 @@ public sealed record Charge(string Item, string Resource, List<Money> Months)
     public bool IsDeleted { get; init; }
 }
 
-/// <param name="Months">What each of <see cref="Dashboard.Months"/> came to: null for one that isn't known, and empty for one without charges.
-/// Null altogether when it never synced.</param>
+/// <param name="Months">What each of <see cref="Dashboard.Months"/> came to: null for a past one that isn't known, and empty for one without
+/// charges. This one counts as one without until it's been checked. Null altogether when it never synced.</param>
 /// <param name="Missing">What this month leaves out, or null when it's complete.</param>
 /// <param name="Url">The page to change it on.</param>
 public sealed record SpendingLine(string Name, List<List<Money>> Months, string Missing, string Url)
@@ -93,17 +93,13 @@ public sealed record MonthByDay(DateOnly Start, List<Money> Days)
 }
 
 /// <summary>How spending went, for all accounts together or for one of them or its services.</summary>
-/// <param name="Months">Those that are known, from the first one with charges. Last month and this one are there without any, too.</param>
-/// <param name="Start">The first day of this month.</param>
-public sealed record Trend(List<MonthByDay> Months, DateOnly Start)
+/// <param name="Months">Those that are known, from the first one with charges up to this one. Last month is there without any, too.</param>
+public sealed record Trend(List<MonthByDay> Months)
 {
+    public List<Money> ThisMonth => Months[^1].Days;
+
     /// <summary>Empty when it isn't known.</summary>
-    public List<Money> ThisMonth => DaysOf(Start);
-
-    /// <summary>The same.</summary>
-    public List<Money> LastMonth => DaysOf(Start.AddMonths(-1));
-
-    List<Money> DaysOf(DateOnly start) => Months.Find(month => month.Start == start)?.Days ?? [];
+    public List<Money> LastMonth => Months.Find(month => month.Start == Months[^1].Start.AddMonths(-1))?.Days ?? [];
 }
 
 public sealed record BalanceLine(string Name, Money Amount, Feed Feed, bool IsLow)
@@ -219,7 +215,7 @@ public sealed class Dashboard
     /// <summary>What each account charged. Prepaid credit counts as it's used, never when it's bought.</summary>
     public List<SpendingLine> Spending { get; }
 
-    /// <summary>Null when none of this month's charges are known.</summary>
+    /// <summary>What this month came to so far, or null when no account ever synced.</summary>
     public List<Money> Total => Sum(line => line.ThisMonth);
 
     /// <summary>The same for last month, for the accounts that know it.</summary>
@@ -233,7 +229,7 @@ public sealed class Dashboard
 
     /// <summary>The same for what one account or one of its services cost, over those of the same months that it knows.</summary>
     public Trend TrendOf(SpendingLine line, Charge charge = null) => new(AddUp(charge?.Days ?? line.Days,
-        Trend.Months.Select(month => month.Start).Where(month => line.Months[Months.IndexOf(month)] is not null)), Trend.Start);
+        Trend.Months.Select(month => month.Start).Where(month => line.Months[Months.IndexOf(month)] is not null)));
 
     /// <summary>What this month comes to if it goes on like it did until yesterday, or null when that can't be said.</summary>
     public Money Pace
@@ -409,7 +405,7 @@ public sealed class Dashboard
         }
         var listing = feeds.Find(f => f.Connection == connection && f.Source.Section == Section.Resources)?.Snapshot;
         var listed = listing?.Data?.Resources.Select(resource => resource.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // Azure's days are in UTC, so the first hours of a month that isn't known yet can be there already.
+        // Azure's days are in UTC, so a month that isn't known can have its first hours here all the same.
         var own = costs.FindAll(cost => cost.ConnectionId == connection.Id && IsKnown(feed, MonthOf(cost.Date)));
         List<Charge> charges = [.. own.GroupBy(cost => (cost.Item, cost.Resource, cost.Currency), cost => (cost.Date, Amount: new Money(cost.Amount, cost.Currency)))
             .Select(group => new Charge(group.Key.Item, group.Key.Resource, ByMonth(group, group.Key.Currency))
@@ -473,7 +469,7 @@ public sealed class Dashboard
         }
         // One that nobody knows isn't one that cost nothing.
         var known = Months.Where((_, index) => Sum(line => line.Months?[index]) is not null);
-        var trend = new Trend([.. AddUp(days, known).SkipWhile(month => month.Start < clock.LastMonthStart && month.Total.Amount <= 0)], clock.MonthStart);
+        var trend = new Trend([.. AddUp(days, known).SkipWhile(month => month.Start < clock.LastMonthStart && month.Total.Amount <= 0)]);
         // There can be nothing but a refund.
         return trend.Months.Exists(month => month.Days.Exists(money => money.Amount > 0)) ? trend : null;
     }
@@ -492,13 +488,14 @@ public sealed class Dashboard
 
     static string PageOf(Connection connection) => $"/connections/{connection.Id}";
 
-    // Why nothing is known about this month, or null when something is.
+    // Why this month leaves it out, or null when it's been checked since the month began.
     string MissingFrom(Feed feed) => feed.IsUnknown ? "never synced"
-        : IsKnown(feed, clock.MonthStart) ? null
+        : clock.DayOf(feed.Snapshot.SucceededAt.Value) >= clock.MonthStart ? null
         : $"last updated {clock.When(feed.Snapshot.SucceededAt.Value)}";
 
-    // Nothing is known about a month that began after the last update. What's known about those before it stays.
-    bool IsKnown(Feed feed, DateOnly month) => clock.DayOf(feed.Snapshot.SucceededAt.Value) >= month;
+    // Nothing is known about a past month that began after the last update. This one starts out without charges, and is checked
+    // as soon as it begins.
+    bool IsKnown(Feed feed, DateOnly month) => month == clock.MonthStart || clock.DayOf(feed.Snapshot.SucceededAt.Value) >= month;
 
     string Since(Feed feed) => feed.IsStale ? $"since {clock.When(feed.Snapshot.SucceededAt.Value)}" : null;
 

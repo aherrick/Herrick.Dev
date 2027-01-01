@@ -171,19 +171,24 @@ public sealed class SpendingTests : IAsyncDisposable
         await ConnectX();
         app.Providers.Answer("/costs/export/json", "", HttpStatusCode.BadGateway);
         var dashboard = await app.SyncAfter(TimeSpan.FromDays(17));
-        // X does know it.
-        Assert.Equal(["Oct $3.00", "Nov $0.00", "Dec $6.00", "Jan $0.00"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
-        var account = dashboard.Spending[0];
-        Assert.Equal(["Oct $3.00", "Nov $0.00", "Dec $6.00"], dashboard.TrendOf(account).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
-        Assert.Equal(3, dashboard.TrendOf(account, account.Charges[0]).Months.Count);
+        string[] months = ["Oct $3.00", "Nov $0.00", "Dec $6.00", "Jan $0.00"];
+        Assert.Equal(months, dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Equal(months, dashboard.TrendOf(dashboard.Spending[0]).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
         await using var home = await OpenHome.In(app);
         var page = await home.Read();
         Assert.Contains("$0.00 so far. Last month was $6.00, without X. Leaves out Bright Data (last updated Dec 15, 2026)", page);
-        Assert.Contains("Charges Sep Oct Nov Dec Jan Bright Data – $3.00 – $6.00 ? Web Unlocker – $3.00 – $6.00 ? X ? ? ? ? $0.00", page);
+        Assert.Contains("Charges Sep Oct Nov Dec Jan Bright Data – $3.00 – $6.00 – Web Unlocker – $3.00 – $6.00 – X – – – – $0.00", page);
+        Assert.DoesNotContain("?", page);
 
-        // By February, it doesn't know January either.
+        // By February, January is over and nobody asked what it cost. X still knows.
         dashboard = await app.SyncAfter(TimeSpan.FromDays(31));
-        Assert.Equal(["$3.00", "", "$6.00", "?", "?"], dashboard.Spending[0].Months.Select(month => month is null ? "?" : string.Join(" + ", month)));
+        var account = dashboard.Spending[0];
+        Assert.Equal(["$3.00", "", "$6.00", null, ""], account.Months.Select(month => month is null ? null : string.Join(" + ", month)));
+        Assert.Equal(["Oct $3.00", "Nov $0.00", "Dec $6.00", "Jan $0.00", "Feb $0.00"], dashboard.Trend.Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        string[] known = ["Oct $3.00", "Nov $0.00", "Dec $6.00", "Feb $0.00"];
+        Assert.Equal(known, dashboard.TrendOf(account).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Equal(known, dashboard.TrendOf(account, account.Charges[0]).Months.Select(month => $"{month.Start:MMM} {month.Total}"));
+        Assert.Empty(dashboard.TrendOf(account).LastMonth);
     }
 
     [Theory]
