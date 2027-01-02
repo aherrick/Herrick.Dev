@@ -21,6 +21,8 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 
     public DbSet<SeenAlert> SeenAlerts => Set<SeenAlert>();
 
+    public DbSet<DismissedResource> DismissedResources => Set<DismissedResource>();
+
     public DbSet<ClosedCard> ClosedCards => Set<ClosedCard>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -52,6 +54,8 @@ public sealed class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
         model.Entity<BalanceReading>().HasIndex(b => new { b.ConnectionId, b.At });
         model.Entity<DismissedAlert>().HasKey(dismissed => dismissed.Key);
         model.Entity<SeenAlert>().HasKey(seen => seen.Key);
+        // Azure isn't particular about capitals in its IDs.
+        model.Entity<DismissedResource>().Property(resource => resource.Id).UseCollation("NOCASE");
         model.Entity<ClosedCard>().HasKey(card => card.Title);
     }
 

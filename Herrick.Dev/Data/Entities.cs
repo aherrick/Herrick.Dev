@@ -130,6 +130,19 @@ public sealed class SeenAlert
     public string Key { get; set; }
 }
 
+/// <summary>A resource that's worth a look, but not to the user. It's kept for as long as there's a reason to look at it.</summary>
+public sealed class DismissedResource
+{
+    /// <summary>The provider's own ID for it.</summary>
+    public string Id { get; set; }
+
+    /// <summary>How pressing it was. Once it's more than that, it shows again.</summary>
+    public Urgency Urgency { get; set; }
+
+    /// <summary>How many reasons there were. Once there are more, one of them is new, so it shows again as well.</summary>
+    public int Reasons { get; set; }
+}
+
 /// <summary>A card on the Home page that the user closed. All others are open.</summary>
 public sealed class ClosedCard
 {

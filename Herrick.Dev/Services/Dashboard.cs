@@ -137,8 +137,10 @@ public sealed class Dashboard
     /// <param name="alerts">About the settings the user gave. The rest are worked out here.</param>
     /// <param name="dismissed">The keys of those the user dismissed.</param>
     /// <param name="seen">The keys of those the user has seen.</param>
+    /// <param name="dismissedResources">What was worth a look until the user dismissed it.</param>
     public Dashboard(List<Connection> known, IEnumerable<Provider> providers, List<DailyCost> costs, List<BalanceReading> balances,
-        List<ReleaseChange> releases, List<Alert> alerts, HashSet<string> dismissed, HashSet<string> seen, Clock clock)
+        List<ReleaseChange> releases, List<Alert> alerts, HashSet<string> dismissed, HashSet<string> seen,
+        List<DismissedResource> dismissedResources, Clock clock)
     {
         this.clock = clock;
         this.providers = [.. providers];
@@ -164,7 +166,13 @@ public sealed class Dashboard
             .Select(alert => alert with { IsNew = !seen.Contains(alert.Key) })];
         Alerts = all.FindAll(alert => !alert.IsInfo && !dismissed.Contains(alert.Key));
         Info = all.FindAll(alert => alert.IsInfo && !dismissed.Contains(alert.Key));
-        Over = [.. dismissed.Union(seen).Except(all.Select(alert => alert.Key)).Except(FindUndecided())];
+        DismissedResources = dismissedResources;
+        var doubtful = Rows(data => data.Resources).Where(row => row.Item.Concerns.Count > 0).Select(row => row.Item.Id);
+        Over =
+        [
+            .. dismissed.Union(seen).Except(all.Select(alert => alert.Key)).Except(FindUndecided()),
+            .. dismissedResources.Select(resource => resource.Id).Except(doubtful, StringComparer.OrdinalIgnoreCase)
+        ];
     }
 
     public List<Connection> Connections { get; }
@@ -185,6 +193,9 @@ public sealed class Dashboard
 
     /// <summary>What the user may want to know and didn't dismiss, though nothing's wrong. The newest comes first.</summary>
     public List<Alert> Info { get; }
+
+    /// <summary>What was worth a look until the user dismissed it, and how pressing it was then.</summary>
+    public List<DismissedResource> DismissedResources { get; }
 
     /// <summary>The keys of what the user saw or dismissed and has gone away since. If it comes back, that's new.</summary>
     public List<string> Over { get; }

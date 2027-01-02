@@ -19,6 +19,7 @@ public sealed class AzureTests : IAsyncDisposable
                   [0,20261214,"/subscriptions/sub-1/resourcegroups/web/providers/microsoft.web/sites/free","Azure App Service","USD"],
                   [0.75,20261214,"","Support","USD"]]}}
         """;
+    const string NoCosts = """{"properties":{"nextLink":null,"columns":[],"rows":[]}}""";
 
     readonly TestApp app = new();
 
@@ -65,8 +66,25 @@ public sealed class AzureTests : IAsyncDisposable
     async Task<Resource> Shop()
     {
         await Connect();
-        return (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources.Single(r => r.Name == "shop");
+        return await Listed();
     }
+
+    // The same app as it was last listed.
+    async Task<Resource> Listed() =>
+        (await app.Dashboard()).Connections[0].Snapshots.Single(snapshot => snapshot.Source == "resources").Data.Resources.Single(r => r.Name == "shop");
+
+    // What Microsoft ends its support for that the shop uses.
+    void Ends(params (string Feature, string Date)[] support) => app.Providers.Answer("Microsoft.Advisor/recommendations", JsonSerializer.Serialize(new
+    {
+        value = support.Select(end => new
+        {
+            properties = new
+            {
+                resourceMetadata = new { resourceId = "/subscriptions/sub-1/resourceGroups/web/providers/Microsoft.Web/sites/shop" },
+                extendedProperties = new { recommendationSubCategory = "ServiceUpgradeAndRetirement", retirementFeatureName = end.Feature, retirementDate = end.Date }
+            }
+        })
+    }));
 
     [Fact]
     public async Task TheAzureClisSignInIsAllItTakes()
@@ -242,19 +260,106 @@ public sealed class AzureTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("2027-12-14", "Worth a look Name Why This month shop Support for .NET 8 ends Dec 14, 2027. – 1 resource")]
-    [InlineData("2027-12-15", "Worth a look 1 that costs nothing or can wait Name Why This month shop Support for .NET 8 ends Dec 15, 2027. – 1 resource")]
+    [InlineData("2027-12-14", "Worth a look Name Why This month shop Support for .NET 8 ends Dec 14, 2027. Dismiss – 1 resource")]
+    [InlineData("2027-12-15", "Worth a look 1 that costs nothing or can wait Name Why This month shop Support for .NET 8 ends Dec 15, 2027. Dismiss – 1 resource")]
     public async Task WhatStaysSupportedForAYearCanWait(string end, string expected)
     {
         app.Providers.Answer("sub-1/more", """{"value":[]}""");
-        app.Providers.Answer("CostManagement/query", """{"properties":{"nextLink":null,"columns":[],"rows":[]}}""");
-        app.Providers.Answer("Microsoft.Advisor/recommendations", $$$$"""
-            {"value":[{"properties":{"resourceMetadata":{"resourceId":"/subscriptions/sub-1/resourceGroups/web/providers/Microsoft.Web/sites/shop"},"shortDescription":{"problem":"Migrate"},
-              "extendedProperties":{"recommendationSubCategory":"ServiceUpgradeAndRetirement","retirementFeatureName":".NET 8","retirementDate":"{{{{end}}}}"}}}]}
-            """);
+        app.Providers.Answer("CostManagement/query", NoCosts);
+        Ends((".NET 8", end));
         await Connect();
         await app.Start();
         Assert.Contains(expected, await app.Read("/"));
+    }
+
+    [Fact]
+    public async Task WhatIsDismissedIsFoldedUntilItIsShownAgain()
+    {
+        const string Listed = "Worth a look Name Why This month shop No requests in three months. Dismiss $3.75 All 2 resources";
+        Used("Requests");
+        var shop = await Shop();
+        await app.Start();
+        Assert.Contains(Listed, await app.Read("/"));
+
+        var dashboards = app.Get<DashboardService>();
+        await dashboards.Dismiss(shop, Urgency.IfItCosts);
+        // A second click changes nothing.
+        await dashboards.Dismiss(shop, Urgency.IfItCosts);
+        var home = await app.Read("/");
+        Assert.Contains("1 dismissed Name Why This month shop No requests in three months. Show again $3.75 All 2 resources", home);
+        Assert.DoesNotContain("Worth a look", home);
+        await dashboards.Fold("Azure", isOpen: false);
+        Assert.Contains("Azure Updated 10:00 AM 2 resources $4.50 this month", await app.Read("/"));
+        await dashboards.Fold("Azure", isOpen: true);
+
+        // Azure isn't particular about capitals in its IDs.
+        await dashboards.ShowAgain(shop with { Id = shop.Id.ToUpperInvariant() });
+        Assert.Contains(Listed, await app.Read("/"));
+    }
+
+    [Fact]
+    public async Task WhatIsDismissedShowsAgainOnceItsSupportEndsWithinAYearOrThereIsAnotherReason()
+    {
+        const string DotNet = "Support for .NET 8 ends Jan 20, 2028.", Tls = "Support for TLS 1.1 ends Jan 25, 2028.";
+        app.Providers.Answer("CostManagement/query", NoCosts);
+        // Not being used would be another reason.
+        Used("Requests", ("2026-12-14", 20), ("2027-01-18", 20));
+        Ends((".NET 8", "2028-01-20"));
+        var shop = await Shop();
+        await app.Start();
+        async Task Shows(string expected) => Assert.Contains($"Azure Updated {expected}", (await app.Read("/")).Replace("10:00 AM ", ""));
+        async Task Dismiss(Urgency urgency) => await app.Get<DashboardService>().Dismiss(shop = await Listed(), urgency);
+
+        await Shows($"Worth a look 1 that costs nothing or can wait Name Why This month shop {DotNet} Dismiss – All");
+        await Dismiss(Urgency.Later);
+        await app.Restart();
+        await app.Start();
+        await app.SyncAfter(TimeSpan.FromDays(35));
+        await Shows($"1 dismissed Name Why This month shop {DotNet} Show again – All");
+
+        // January 20, 2027 has passed.
+        await app.SyncAfter(TimeSpan.FromDays(2));
+        await Shows($"Worth a look Name Why This month shop {DotNet} Dismiss – All");
+        await Dismiss(Urgency.Now);
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await Shows($"1 dismissed Name Why This month shop {DotNet} Show again – All");
+
+        Ends((".NET 8", "2028-01-20"), ("TLS 1.1", "2028-01-25"));
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await Shows($"Worth a look Name Why This month shop {DotNet} {Tls} Dismiss – All");
+        await Dismiss(Urgency.Now);
+        // One that's solved isn't another reason.
+        Ends(("TLS 1.1", "2028-01-25"));
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await Shows($"1 dismissed Name Why This month shop {Tls} Show again – All");
+
+        // Once there was nothing left to look at, whatever comes up is new.
+        Ends();
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await Shows("All 2 resources");
+        Ends(("TLS 1.1", "2028-01-25"));
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        await Shows($"Worth a look Name Why This month shop {Tls} Dismiss – All");
+    }
+
+    [Fact]
+    public async Task WhatIsDismissedWhileItIsFreeShowsAgainOnceItCostsSomething()
+    {
+        Used("Requests");
+        app.Providers.Answer("CostManagement/query", NoCosts);
+        var shop = await Shop();
+        await app.Start();
+        await app.Get<DashboardService>().Dismiss(shop, Urgency.Later);
+        Assert.Contains("1 dismissed Name Why This month shop No requests in three months. Show again –", await app.Read("/"));
+        app.Providers.Answer("CostManagement/query", Costs);
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        Assert.Contains("Worth a look Name Why This month shop No requests in three months. Dismiss $3.75", await app.Read("/"));
+
+        // It was dismissed although it cost something, so it stays that when it no longer does.
+        await app.Get<DashboardService>().Dismiss(shop, Urgency.IfItCosts);
+        app.Providers.Answer("CostManagement/query", NoCosts);
+        await app.SyncAfter(TimeSpan.FromDays(1));
+        Assert.Contains("1 dismissed Name Why This month shop No requests in three months. Show again –", await app.Read("/"));
     }
 
     [Fact]
@@ -283,8 +388,8 @@ public sealed class AzureTests : IAsyncDisposable
         await app.Start();
         var home = await app.Read("/");
         // What costs something comes first, and what doesn't is left for whoever wants to see it.
-        Assert.Contains("Worth a look Name Why This month shop No requests in three months. $3.75", home);
-        Assert.Contains("1 that costs nothing or can wait Name Why This month main Left over. The Application Insights it watched, blog, was deleted. –", home);
+        Assert.Contains("Worth a look Name Why This month shop No requests in three months. Dismiss $3.75", home);
+        Assert.Contains("1 that costs nothing or can wait Name Why This month main Left over. The Application Insights it watched, blog, was deleted. Dismiss –", home);
         Assert.Contains("All 3 resources By group", home);
         Assert.Contains("web 2 resources Not in 90 days $3.75 $7.50 data 1 resource – – –", home);
         // What's gone still counts in its month, and can still be picked for the graph.

@@ -26,6 +26,7 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             connections.Alerts,
             await db.DismissedAlerts.Select(dismissed => dismissed.Key).ToHashSetAsync(),
             await db.SeenAlerts.Select(seen => seen.Key).ToHashSetAsync(),
+            await db.DismissedResources.AsNoTracking().ToListAsync(),
             clock)
         {
             Closed = await db.ClosedCards.Select(card => card.Title).ToHashSetAsync()
@@ -55,6 +56,23 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
         sync.NotifyChanged();
     }
 
+    /// <summary>Folds a resource away from what's worth a look, until it's more urgent than now or there's another reason.</summary>
+    public async Task Dismiss(Resource resource, Urgency urgency)
+    {
+        await using var db = await databases.CreateDbContextAsync();
+        // It can have been dismissed before, when there was less to it.
+        await db.Database.ExecuteSqlAsync($"INSERT OR REPLACE INTO DismissedResources (Id, Urgency, Reasons) VALUES ({resource.Id}, {urgency.ToString()}, {resource.Concerns.Count})");
+        sync.NotifyChanged();
+    }
+
+    /// <summary>Puts a dismissed resource back with what's worth a look.</summary>
+    public async Task ShowAgain(Resource resource)
+    {
+        await using var db = await databases.CreateDbContextAsync();
+        await db.DismissedResources.Where(dismissed => dismissed.Id == resource.Id).ExecuteDeleteAsync();
+        sync.NotifyChanged();
+    }
+
     /// <summary>Notes that the user has seen alerts, so that they're no longer new. They stay on the dashboard.</summary>
     public async Task See(IEnumerable<Alert> alerts)
     {
@@ -75,6 +93,7 @@ public sealed class DashboardService(IDbContextFactory<AppDb> databases, IEnumer
             await using var db = await databases.CreateDbContextAsync(ct);
             await db.DismissedAlerts.Where(dismissed => over.Contains(dismissed.Key)).ExecuteDeleteAsync(ct);
             await db.SeenAlerts.Where(seen => over.Contains(seen.Key)).ExecuteDeleteAsync(ct);
+            await db.DismissedResources.Where(dismissed => over.Contains(dismissed.Id)).ExecuteDeleteAsync(ct);
         }
     }
 }

@@ -1,5 +1,6 @@
 @* What's running in an account: what's worth a look, then everything, with when it was used and what it costs. *@
 @inject Clock Clock
+@inject DashboardService Dashboards
 
 @if (IsBrief)
 {
@@ -31,6 +32,13 @@
             @Reasons(later)
         </details>
     }
+}
+@if (dismissed.Count > 0)
+{
+    <details>
+        <summary title="Each one shows again @Again.">@dismissed.Count dismissed</summary>
+        @Reasons(dismissed, areDismissed: true)
+    </details>
 }
 <details>
     <summary>@(lines.Count == 1 ? Count(lines) : $"All {Count(lines)}")</summary>
@@ -110,8 +118,11 @@
         (Order.Cost, "By cost", "Most expensive first")
     ];
 
+    const string Again = "if it gets more urgent or there's a new reason";
+
     sealed record Line(Resource Resource, List<Money> ThisMonth, List<Money> LastMonth);
 
+    [CascadingParameter] public Dashboard Dashboard { get; set; }
     [Parameter, EditorRequired] public List<Resource> Resources { get; set; }
     [Parameter, EditorRequired] public List<Charge> Charges { get; set; }
 
@@ -124,6 +135,7 @@
     List<Line> lines = [];
     List<Line> urgent = [];
     List<Line> later = [];
+    List<Line> dismissed = [];
     List<(string Name, List<Line> Lines)> groups = [];
     Order order;
     string find;
@@ -139,13 +151,22 @@
         lines = [.. Resources.Select(resource => (resource, own: resource.Id is null ? [] : charges[resource.Id]))
             .Select(pair => new Line(pair.resource, Money.Total(pair.own.Select(charge => charge.ThisMonth)), Money.Total(pair.own.Select(charge => charge.LastMonth))))];
         // What only lies around, such as an alert rule, comes after what's there to be used.
-        var doubtful = ByCost(lines.Where(line => line.Resource.Concerns.Count > 0)).OrderBy(line => Sum(line.ThisMonth) == 0 && line.Resource.Usage is null)
-            .ToLookup(line => line.Resource.Urgency == Urgency.Now || (line.Resource.Urgency == Urgency.IfItCosts && Sum(line.ThisMonth) + Sum(line.LastMonth) > 0));
-        (urgent, later) = ([.. doubtful[true]], [.. doubtful[false]]);
+        List<Line> doubtful = [.. ByCost(lines.Where(line => line.Resource.Concerns.Count > 0)).OrderBy(line => Sum(line.ThisMonth) == 0 && line.Resource.Usage is null)];
+        dismissed = doubtful.FindAll(IsDismissed);
+        urgent = doubtful.FindAll(line => !IsDismissed(line) && UrgencyOf(line) > Urgency.Later);
+        later = doubtful.FindAll(line => !IsDismissed(line) && UrgencyOf(line) == Urgency.Later);
         groups = [.. lines.GroupBy(line => line.Resource.Group, StringComparer.OrdinalIgnoreCase)
             .Select(group => (group.Key, ByCost(group)))
             .OrderByDescending(group => group.Item2.Sum(line => Sum(line.ThisMonth))).ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)];
     }
+
+    // What only matters if it costs something can wait while it doesn't.
+    static Urgency UrgencyOf(Line line) => line.Resource.Urgency == Urgency.IfItCosts && Sum(line.ThisMonth) + Sum(line.LastMonth) <= 0
+        ? Urgency.Later : line.Resource.Urgency;
+
+    // Until there's more to it than when it was dismissed.
+    bool IsDismissed(Line line) => Dashboard.DismissedResources.Exists(then => then.Id.Equals(line.Resource.Id, StringComparison.OrdinalIgnoreCase)
+        && UrgencyOf(line) <= then.Urgency && line.Resource.Concerns.Count <= then.Reasons);
 
     void Fold(string group)
     {
@@ -185,7 +206,7 @@
             <td class="amount">@Amounts(Money.Total(lines.SelectMany(line => line.LastMonth)))</td>
         </text>;
 
-    static RenderFragment Reasons(List<Line> lines) =>
+    RenderFragment Reasons(List<Line> lines, bool areDismissed = false) =>
         @<div class="table-wrap">
             <table class="resources">
                 <thead><tr><th scope="col">Name</th><th scope="col">Why</th><th scope="col" class="amount">This month</th></tr></thead>
@@ -194,7 +215,11 @@
                     {
                         <tr>
                             <th scope="row"><Anchor Href="@line.Resource.Url">@line.Resource.Name</Anchor></th>
-                            <td class="wrap">@string.Join(" ", line.Resource.Concerns)</td>
+                            <td class="wrap">
+                                @string.Join(" ", line.Resource.Concerns)
+                                <button type="button" class="link muted small" title="@(areDismissed ? null : $"Shows again {Again}.")"
+                                    @onclick="() => areDismissed ? Dashboards.ShowAgain(line.Resource) : Dashboards.Dismiss(line.Resource, UrgencyOf(line))">@(areDismissed ? "Show again" : "Dismiss")</button>
+                            </td>
                             <td class="amount">@Amounts(line.ThisMonth)</td>
                         </tr>
                     }
